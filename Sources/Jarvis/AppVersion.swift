@@ -5,8 +5,8 @@ import Foundation
 import Security
 
 enum JarvisAppVersion {
-    private static let fallbackShortVersion = "2.1.12"
-    private static let fallbackBuild = "407"
+    private static let fallbackShortVersion = "2.1.13"
+    private static let fallbackBuild = "408"
 
     static var shortVersion: String {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
