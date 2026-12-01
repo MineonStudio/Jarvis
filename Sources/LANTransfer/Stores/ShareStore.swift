@@ -432,13 +432,13 @@ private enum ShareStoreIncomingOffers {
     static var presenters: [ObjectIdentifier: (Transfer) -> Bool] = [:]
 }
 
-extension ShareStore {
-    public var presentsIncomingOffer: ((Transfer) -> Bool)? {
+public extension ShareStore {
+    var presentsIncomingOffer: ((Transfer) -> Bool)? {
         get { ShareStoreIncomingOffers.presenters[ObjectIdentifier(self)] }
         set { ShareStoreIncomingOffers.presenters[ObjectIdentifier(self)] = newValue }
     }
 
-    public func revealIncomingOffer(_ id: UUID) {
+    func revealIncomingOffer(_ id: UUID) {
         guard let transfer = transfers.first(where: { $0.id == id }),
               transfer.direction == .upload,
               transfer.status == .pending

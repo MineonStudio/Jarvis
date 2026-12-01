@@ -303,8 +303,10 @@ extension JarvisNotifier {
         deferredIncomingOfferID = nil
         ShareStore.shared.revealIncomingOffer(id)
     }
+}
 
-    private func noteIncomingOffer(_ transfer: Transfer) -> Bool {
+private extension JarvisNotifier {
+    func noteIncomingOffer(_ transfer: Transfer) -> Bool {
         guard let notice = JarvisTransferNotificationBatch.incomingOffer(transfer) else { return false }
         guard announcedIncomingOffers.insert(transfer.id).inserted else { return true }
         let offerID = transfer.id
@@ -315,7 +317,7 @@ extension JarvisNotifier {
         return true
     }
 
-    private func deliverIncomingOffer(_ id: UUID, notice: JarvisTransferNotification) async {
+    func deliverIncomingOffer(_ id: UUID, notice: JarvisTransferNotification) async {
         let posted = await post(
             identifier: notice.identifier,
             title: "文件传输",
@@ -327,7 +329,7 @@ extension JarvisNotifier {
         presentIncomingOffer(id)
     }
 
-    private func presentIncomingOffer(_ id: UUID) {
+    func presentIncomingOffer(_ id: UUID) {
         ShareStore.shared.revealIncomingOffer(id)
         guard let app else { return }
         app.toolUsage.recordOpen(.lanTransfer)
