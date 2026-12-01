@@ -370,9 +370,9 @@ import Foundation
             }
         }
         if transfer.direction == .upload, transfer.status == .pending {
-            incomingOffer = transfer
-            NSApp.activate(ignoringOtherApps: true)
-            NSApp.windows.first(where: { $0.canBecomeKey })?.makeKeyAndOrderFront(nil)
+            if presentsIncomingOffer?(transfer) ?? true {
+                incomingOffer = transfer
+            }
         } else if incomingOffer?.id == transfer.id {
             incomingOffer = nil
         }
@@ -423,5 +423,26 @@ import Foundation
         guard !found.isEmpty else { return }
         transfers.insert(contentsOf: found.sorted { $0.1 > $1.1 }.map(\.0), at: 0)
         persistHistory()
+    }
+}
+
+/// Held outside the class so a pending receive can stay off the alert without growing ShareStore.
+@MainActor
+private enum ShareStoreIncomingOffers {
+    static var presenters: [ObjectIdentifier: (Transfer) -> Bool] = [:]
+}
+
+extension ShareStore {
+    public var presentsIncomingOffer: ((Transfer) -> Bool)? {
+        get { ShareStoreIncomingOffers.presenters[ObjectIdentifier(self)] }
+        set { ShareStoreIncomingOffers.presenters[ObjectIdentifier(self)] = newValue }
+    }
+
+    public func revealIncomingOffer(_ id: UUID) {
+        guard let transfer = transfers.first(where: { $0.id == id }),
+              transfer.direction == .upload,
+              transfer.status == .pending
+        else { return }
+        incomingOffer = transfer
     }
 }

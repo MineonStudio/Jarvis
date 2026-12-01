@@ -32,6 +32,6 @@ CPU 取系统累计 ticks 的差值。内存统计活跃、wired 与压缩页。
 
 清明的本地补充采用 Meeus 太阳位置方程（参见 [NOAA 计算说明](https://gml.noaa.gov/grad/solcalc/calcdetails.html)）；订阅中明确给出的日期始终覆盖本地规则。农历回归样例对照[香港天文台 2030 年公历与农历对照表](https://www.hko.gov.hk/tc/gts/time/calendar/pdf/files/2030.pdf)。
 
-应用包含日期事实的离线快照，优先读本地缓存，每天自动刷新，失败保留缓存；每 15 分钟检查是否需要刷新，切出首页或应用后台取消检查任务。不向系统日历写入订阅，不创建通知。
+应用包含日期事实的离线快照，优先读本地缓存，每天自动刷新，失败保留缓存；每 15 分钟检查是否需要刷新，切出首页或应用后台取消检查任务。不向系统日历写入订阅。放假和补班通知使用同一份订阅数据，不读取个人日程。
 
 机型年份使用随应用打包的 Apple 官方对应表，覆盖 Mac mini、MacBook Pro、MacBook Air、iMac、Mac Pro、Mac Studio、MacBook 和 MacBook Neo。优先用订货号区分同码不同年份；无法唯一识别则显示候选年份，未知机型不猜年份。设备图片仍用内部标识符匹配。

@@ -4,6 +4,11 @@ struct GallerySelection<ID: Equatable> {
     private(set) var selectedID: ID?
     private var selectionBeforeClick: (itemID: ID, selectedID: ID?)?
 
+    mutating func select(_ id: ID) {
+        selectionBeforeClick = nil
+        selectedID = id
+    }
+
     mutating func toggle(_ id: ID) {
         selectionBeforeClick = nil
         selectedID = selectedID == id ? nil : id

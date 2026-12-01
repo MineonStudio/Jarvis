@@ -29,6 +29,7 @@ final class ScreenRecordingCoordinator {
     var elapsed: Double = 0
     var lastSaveSucceeded = true
     var records: [ScreenRecordingRecord] = []
+    var pendingRecordID: UUID?
     var displays: [SCDisplay] = []
     var windows: [SCWindow] = []
     var preview: NSImage?

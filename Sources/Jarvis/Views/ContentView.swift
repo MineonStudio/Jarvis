@@ -68,14 +68,17 @@ struct ContentView: View {
                 app.dismissTaskPermissionPrompt()
             }
         }
+        .onAppear(perform: applyPendingSettingsSection)
+        .onChange(of: app.pendingSettingsSection) { _, _ in
+            applyPendingSettingsSection()
+        }
         .task(id: navigationTargetID) {
             let nextSection = app.selectedSection
             guard nextSection != loadedSection else { return }
 
-            // Let the navigation indicator finish its interaction animation
-            // before mounting a potentially heavy page hierarchy such as the
-            // AI WebView. The tab selection itself is already committed.
-            if !reduceMotion {
+            // Web pages start loading with the click. Other modules wait for
+            // the sidebar indicator to finish before their hierarchy mounts.
+            if !reduceMotion, !nextSection.loadsWebPageImmediately {
                 do {
                     try await Task.sleep(nanoseconds: 180_000_000)
                 } catch {
@@ -102,6 +105,12 @@ struct ContentView: View {
         } else {
             homePointerTracker.location = nil
         }
+    }
+
+    private func applyPendingSettingsSection() {
+        guard let section = app.pendingSettingsSection else { return }
+        settingsSelection = section
+        app.pendingSettingsSection = nil
     }
 
     private func selectSection(_ section: AppSection) {

@@ -40,8 +40,12 @@ extension AppModel {
         meetingModelAvailabilityTask = nil
         meetingModelPreparationTask = Task { @MainActor [weak self] in
             guard let self else { return }
+            var finished = true
             for stage in stages {
-                guard !Task.isCancelled else { break }
+                guard !Task.isCancelled else {
+                    finished = false
+                    break
+                }
                 meetingModelState = .downloading(stage: stage, progress: 0.01)
                 do {
                     try await meetingTranscriptionService.prepareModel(stage) { [weak self] progress in
@@ -58,8 +62,12 @@ extension AppModel {
                             meetingModelDownloadTotalBytes = bytes.total
                         }
                     }
-                    guard !Task.isCancelled else { break }
+                    guard !Task.isCancelled else {
+                        finished = false
+                        break
+                    }
                 } catch is CancellationError {
+                    finished = false
                     break
                 } catch {
                     meetingModelPreparationTask = nil
@@ -68,6 +76,7 @@ extension AppModel {
                         operation: .download,
                         message: error.localizedDescription
                     )
+                    notifications.submitModelDownload(succeeded: false)
                     return
                 }
             }
@@ -75,6 +84,9 @@ extension AppModel {
             meetingModelPreparationTask = nil
             meetingModelState = .checking
             refreshMeetingModelState()
+            if finished {
+                notifications.submitModelDownload(succeeded: true)
+            }
         }
     }
 
