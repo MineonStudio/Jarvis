@@ -10,6 +10,25 @@ struct WindowLayoutAccessibilityAdjustment {
     let readSize: () -> CGSize?
     let setSize: (CGSize) -> Bool
     let setPosition: (CGRect) -> Bool
+    let readOrigin: () -> CGPoint?
+
+    /// Some apps acknowledge a move and apply it on their next turn. Waiting
+    /// lets the resize grow from the new top-left instead of the old one.
+    var confirmMove: () -> Void = {
+        Thread.sleep(forTimeInterval: 0.06)
+    }
+
+    init(
+        readSize: @escaping () -> CGSize?,
+        setSize: @escaping (CGSize) -> Bool,
+        setPosition: @escaping (CGRect) -> Bool,
+        readOrigin: @escaping () -> CGPoint? = { nil }
+    ) {
+        self.readSize = readSize
+        self.setSize = setSize
+        self.setPosition = setPosition
+        self.readOrigin = readOrigin
+    }
 
     func apply(
         _ placement: WindowSnapPlacement,
@@ -21,15 +40,9 @@ struct WindowLayoutAccessibilityAdjustment {
         if supportsResizing {
             // AX keeps the top-left corner and grows right and down. Park on
             // the target's top-left so that growth stays inside the screen.
-            // A move that does not land must not be followed by a resize:
-            // growing from the old origin stops at the screen edge, and the
-            // short size is then centered on a half layout.
-            resized = resize(to: requestedFrame, in: visibleFrame)
-            if let actual = readSize(), !Self.matches(actual, requestedFrame.size) {
-                // The first growth may have been clamped. Park the size we
-                // have now, which can sit on the target corner, and try once more.
-                resized = resize(to: requestedFrame, in: visibleFrame) || resized
-            }
+            // Apps may apply that move on their next turn. Growing before it
+            // lands stops at the screen edge, and the short window is centered.
+            resized = settle(requestedFrame, in: visibleFrame)
             // A real minimum can be much larger than the tile and has to move
             // inside the screen. A character row is only a few points off, and
             // shrinking it drops the whole row.
@@ -56,11 +69,16 @@ struct WindowLayoutAccessibilityAdjustment {
 
     /// Terminal's height lands on a character row, about 15pt. The nearest row
     /// can be a little taller or shorter than the tile. That is the size to keep.
+    private static let characterRowBand: CGFloat = 16
+    private static let originTolerance: CGFloat = 8
+    /// Large enough to leave a system tile, small enough to stay on screen.
+    private static let tileReleaseStep: CGFloat = 48
+
     private static func characterGrid(_ actual: CGSize, _ requested: CGSize) -> Bool {
         let widthGap = abs(actual.width - requested.width)
         let heightGap = abs(actual.height - requested.height)
         let largest = max(widthGap, heightGap)
-        return largest > 1 && largest <= 16
+        return largest > 1 && largest <= Self.characterRowBand
     }
 
     /// Shrinks an app that snapped larger than `requested` until it fits.
@@ -137,6 +155,47 @@ struct WindowLayoutAccessibilityAdjustment {
         actual.width <= requested.width + 1 && actual.height <= requested.height + 1
     }
 
+    /// Parks, resizes, and retries once when the window is still short of the tile.
+    /// A character row already on the corner is resized again without a detour.
+    private func settle(_ requested: CGRect, in visibleFrame: CGRect) -> Bool {
+        let resized = resize(to: requested, in: visibleFrame)
+        guard let actual = readSize() else { return resized }
+        let missedSize = !Self.matches(actual, requested.size)
+        let missedOrigin = !isAtTopLeft(of: requested)
+        guard missedSize || missedOrigin else { return resized }
+        if !Self.characterGrid(actual, requested.size) || missedOrigin {
+            releaseSystemTile(current: actual, toward: requested)
+        }
+        return resize(to: requested, in: visibleFrame) || resized
+    }
+
+    /// A system tile ignores the next standard half or quarter. Step off it,
+    /// and never land on the size the tile just refused.
+    private func releaseSystemTile(current: CGSize, toward requested: CGRect) {
+        let size = CGSize(
+            width: stepped(current.width, toward: requested.width),
+            height: stepped(current.height, toward: requested.height)
+        )
+        guard !Self.matches(size, current) else { return }
+        _ = setSize(size)
+    }
+
+    private func stepped(_ actual: CGFloat, toward requested: CGFloat) -> CGFloat {
+        let gap = requested - actual
+        let towardStep: CGFloat = if gap > Self.characterRowBand {
+            min(Self.tileReleaseStep, gap)
+        } else if gap < -Self.characterRowBand {
+            -min(Self.tileReleaseStep, -gap)
+        } else {
+            -Self.tileReleaseStep
+        }
+        var next = actual + towardStep
+        if abs(next - requested) <= 1 || abs(next - actual) <= 1 {
+            next = actual - Self.tileReleaseStep
+        }
+        return max(1, next)
+    }
+
     /// Parks, then requests `requested.size`. Returns whether the resize was accepted.
     /// A failed park skips the resize so the window is not grown from the wrong origin.
     private func resize(to requested: CGRect, in visibleFrame: CGRect) -> Bool {
@@ -146,9 +205,20 @@ struct WindowLayoutAccessibilityAdjustment {
 
     private func park(beforeResizingInto requested: CGRect, in visibleFrame: CGRect) -> Bool {
         if let currentSize = readSize(), currentSize.width > 0, currentSize.height > 0 {
-            return setPosition(Self.parkedFrame(currentSize, beforeResizingInto: requested, in: visibleFrame))
+            let parked = Self.parkedFrame(currentSize, beforeResizingInto: requested, in: visibleFrame)
+            guard setPosition(parked) else { return false }
+            if !isAtTopLeft(of: parked) {
+                confirmMove()
+            }
+            return true
         }
         return setPosition(requested)
+    }
+
+    private func isAtTopLeft(of frame: CGRect) -> Bool {
+        guard let origin = readOrigin(), let size = readSize(), size.height > 0 else { return true }
+        let top = origin.y + size.height
+        return abs(origin.x - frame.minX) <= Self.originTolerance && abs(top - frame.maxY) <= Self.originTolerance
     }
 
     /// Position that keeps the current size on screen while leaving room to grow

@@ -96,7 +96,11 @@ struct SettingsView: View {
                 showsHeader: false
             )
             .frame(width: JarvisMetrics.sidebarWidth)
-            Divider()
+            // Keep the one-point slot. The visible line is drawn above so it
+            // can reach the title bar, matching the sidebar split divider.
+            Color.clear
+                .frame(width: 1)
+                .accessibilityHidden(true)
             ScrollView {
                 VStack(alignment: .leading, spacing: JarvisSpacing.sectionGap) {
                     detailContent
@@ -111,6 +115,9 @@ struct SettingsView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color.jarvisBackground.ignoresSafeArea())
+        .overlay(alignment: .leading) {
+            settingsColumnDivider
+        }
         .toolbar { JarvisToolbarPlaceholder(id: "settings.placeholder") }
         .task {
             while !Task.isCancelled {
@@ -118,6 +125,21 @@ struct SettingsView: View {
                 do { try await Task.sleep(for: .seconds(1)) } catch { return }
             }
         }
+    }
+
+    /// The sidebar split divider is drawn through the title bar. This column
+    /// line has to reach that same top edge; the detail column otherwise
+    /// starts below it.
+    private var settingsColumnDivider: some View {
+        HStack(spacing: 0) {
+            Color.clear
+                .frame(width: JarvisMetrics.sidebarWidth)
+                .accessibilityHidden(true)
+            Divider()
+            Spacer(minLength: 0)
+        }
+        .ignoresSafeArea(.container, edges: .top)
+        .allowsHitTesting(false)
     }
 
     @ViewBuilder

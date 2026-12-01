@@ -154,7 +154,8 @@ final class WindowLayoutController {
             let adjustment = WindowLayoutAccessibilityAdjustment(
                 readSize: { self.size(of: window) },
                 setSize: { self.setSize($0, on: window) },
-                setPosition: { self.setPosition($0, on: window, using: screen) }
+                setPosition: { self.setPosition($0, on: window, using: screen) },
+                readOrigin: { target.frame?.origin }
             )
             switch adjustment.apply(placement, in: visibleFrame, supportsResizing: target.supportsResizing) {
             case .applied:
