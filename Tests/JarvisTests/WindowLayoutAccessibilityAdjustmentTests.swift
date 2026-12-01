@@ -198,6 +198,57 @@ final class WindowLayoutAccessibilityAdjustmentTests: XCTestCase {
         }
     }
 
+    func testHalfTopWaitsUntilTheOpeningMoveLandsBeforeGrowing() {
+        let window = DeferredMoveWindow(
+            frame: CGRect(x: 640, y: 400, width: 1280, height: 700),
+            visibleFrame: visibleFrame
+        )
+        var adjustment = WindowLayoutAccessibilityAdjustment(
+            readSize: { window.frame.size },
+            setSize: { window.setSize($0) },
+            setPosition: { window.setPosition($0); return true },
+            readOrigin: { window.frame.origin }
+        )
+        adjustment.confirmMove = { window.landPendingMove() }
+
+        XCTAssertEqual(adjustment.apply(.halfTop, in: visibleFrame, supportsResizing: true), .applied)
+        XCTAssertEqual(window.frame, WindowSnapPlacement.halfTop.frame(in: visibleFrame))
+    }
+
+    func testHalfTopStepsOffAQuarterTileBeforeFillingTheWidth() {
+        let window = TileLockedWindow(
+            frame: WindowSnapPlacement.lowerLeft.frame(in: visibleFrame),
+            visibleFrame: visibleFrame
+        )
+        let adjustment = WindowLayoutAccessibilityAdjustment(
+            readSize: { window.frame.size },
+            setSize: { window.setSize($0) },
+            setPosition: { window.setPosition($0); return true },
+            readOrigin: { window.frame.origin }
+        )
+
+        XCTAssertEqual(adjustment.apply(.halfTop, in: visibleFrame, supportsResizing: true), .applied)
+        XCTAssertEqual(window.frame, WindowSnapPlacement.halfTop.frame(in: visibleFrame))
+    }
+
+    func testHalfRightStepsOffASystemTileWhenTheMoveIsIgnored() {
+        let window = TileLockedWindow(
+            frame: WindowSnapPlacement.halfLeft.frame(in: visibleFrame),
+            visibleFrame: visibleFrame,
+            ignoresPositionWhileLocked: true
+        )
+        var adjustment = WindowLayoutAccessibilityAdjustment(
+            readSize: { window.frame.size },
+            setSize: { window.setSize($0) },
+            setPosition: { window.setPosition($0); return true },
+            readOrigin: { window.frame.origin }
+        )
+        adjustment.confirmMove = {}
+
+        XCTAssertEqual(adjustment.apply(.halfRight, in: visibleFrame, supportsResizing: true), .applied)
+        XCTAssertEqual(window.frame, WindowSnapPlacement.halfRight.frame(in: visibleFrame))
+    }
+
     private func apply(
         _ placement: WindowSnapPlacement,
         to window: LayoutAXWindow,
@@ -363,5 +414,87 @@ private final class RowSnappedWindow {
 
     private func snapped(_ requested: CGFloat, high: CGFloat, quantum: CGFloat) -> CGFloat {
         requested <= high - quantum ? high - quantum : high
+    }
+}
+
+/// Applies a move only when asked to confirm it. Resizing keeps the top and
+/// clamps width to the screen edge at the live origin.
+@MainActor
+private final class DeferredMoveWindow {
+    private(set) var frame: CGRect
+    private let visibleFrame: CGRect
+    private var pending: CGRect?
+
+    init(frame: CGRect, visibleFrame: CGRect) {
+        self.frame = frame
+        self.visibleFrame = visibleFrame
+    }
+
+    func setPosition(_ requested: CGRect) {
+        pending = requested
+    }
+
+    func landPendingMove() {
+        guard let pending else { return }
+        frame.origin = CGPoint(x: pending.minX, y: pending.maxY - frame.height)
+        self.pending = nil
+    }
+
+    func setSize(_ size: CGSize) -> Bool {
+        let width = min(size.width, max(1, visibleFrame.maxX - frame.minX))
+        let top = frame.maxY
+        frame.size = CGSize(width: width, height: size.height)
+        frame.origin.y = top - size.height
+        return true
+    }
+}
+
+/// Ignores a standard half or quarter while the window is still tiled.
+/// A modest step off that size clears the tile.
+@MainActor
+private final class TileLockedWindow {
+    private(set) var frame: CGRect
+    private let visibleFrame: CGRect
+    private let ignoresPositionWhileLocked: Bool
+    private var locked = true
+
+    init(frame: CGRect, visibleFrame: CGRect, ignoresPositionWhileLocked: Bool = false) {
+        self.frame = frame
+        self.visibleFrame = visibleFrame
+        self.ignoresPositionWhileLocked = ignoresPositionWhileLocked
+    }
+
+    func setPosition(_ requested: CGRect) {
+        guard !locked || !ignoresPositionWhileLocked else { return }
+        let size = frame.size
+        frame = CGRect(
+            x: requested.minX,
+            y: requested.maxY - size.height,
+            width: size.width,
+            height: size.height
+        )
+    }
+
+    func setSize(_ size: CGSize) -> Bool {
+        if locked, ignores(size) {
+            return true
+        }
+        locked = false
+        let top = frame.maxY
+        frame.size = size
+        frame.origin.y = top - size.height
+        return true
+    }
+
+    private func ignores(_ size: CGSize) -> Bool {
+        let widthGap = abs(size.width - frame.width)
+        let heightGap = abs(size.height - frame.height)
+        if widthGap > 80 || heightGap > 80 {
+            return true
+        }
+        if abs(size.width - visibleFrame.width) <= 2 {
+            return true
+        }
+        return widthGap <= 16 && heightGap <= 16
     }
 }
