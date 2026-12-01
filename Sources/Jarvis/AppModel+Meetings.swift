@@ -195,6 +195,7 @@ extension AppModel {
                 let updatedRecord = try MeetingTranscriptCommit.applying(transcription, to: meetingRecords[currentIndex])
                 meetingRecords[currentIndex] = updatedRecord
                 try meetingRepository.save(updatedRecord)
+                noteMeetingTranscriptReady(updatedRecord)
                 try? FileManager.default.removeItem(at: captureDirectory)
 
                 let configuration = AIAPIConfiguration.load()
@@ -355,7 +356,7 @@ extension AppModel {
             ]
         )
         meetingProcessingState = .ready
-        showToast(JarvisFeedbackCopy.summaryReady)
+        noteMeetingSummaryReady(record)
         generateMeetingTitle(recordID: record.id, summary: summary, configuration: configuration)
     }
 
@@ -504,11 +505,9 @@ extension AppModel {
             )
         }
         meetingProcessingState = .failed(message)
-        showToast(
-            hasTranscript
-                ? JarvisFeedbackCopy.summaryFailed
-                : JarvisFeedbackCopy.processingFailed
-        )
+        let failureCopy = hasTranscript ? JarvisFeedbackCopy.summaryFailed : JarvisFeedbackCopy.processingFailed
+        showToast(failureCopy)
+        noteMeetingProcessingFailure(recordID: recordID, hasTranscript: hasTranscript)
     }
 
     private func transcriptionTracks(
@@ -634,11 +633,11 @@ extension AppModel {
         meetingBytesWritten = meetingRecorder.writtenByteCount()
     }
 
-    func warnIfMeetingDiskIsLow() {
+    func warnIfMeetingDiskIsLow(recordingID: UUID) {
         let directory = meetingRepository.recordingsDirectoryURL
         let values = try? directory.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
         if let bytes = values?.volumeAvailableCapacityForImportantUsage, bytes < 512 * 1024 * 1024 {
-            showToast("磁盘剩余空间不足 512MB，录音可能写不完整")
+            noteMeetingDiskLow(recordingID)
         }
     }
 
@@ -755,6 +754,7 @@ extension AppModel {
             meetingRecords[index].errorMessage =
                 "录音未正常结束，已保留约 \(MeetingRecordingStyle.formatDuration(duration))。可以手动继续处理，不会自动开始转写。"
             persistMeeting(meetingRecords[index])
+            noteMeetingRecordingIncomplete(meetingRecords[index])
         }
     }
 

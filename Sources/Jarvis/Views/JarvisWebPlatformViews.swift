@@ -135,41 +135,29 @@ private struct JarvisWebPlatformPageStatusOverlay: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        ZStack {
-            if case .loading = controller.loadState {
-                JarvisInlineLoadingState()
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .transition(JarvisMotion.contentTransition(reduceMotion: reduceMotion))
-            }
-
-            if case let .failed(loadError) = controller.loadState {
-                VStack(spacing: JarvisSpacing.itemGap) {
-                    Image(systemName: "wifi.exclamationmark")
-                        .font(.system(size: 28, weight: .medium))
-                        .foregroundStyle(Color.jarvisAccent)
-                    Text("\(controller.platform.title) 页面加载失败")
-                        .font(JarvisTypography.cardTitle)
-                    Text(loadError)
-                        .font(JarvisTypography.secondary)
-                        .foregroundStyle(Color.jarvisTextSecondary)
-                        .multilineTextAlignment(.center)
-                        .lineLimit(3)
-                    Button("重新加载") {
-                        controller.reloadOrStop()
-                    }
-                    .buttonStyle(JarvisPrimaryButtonStyle())
+        if case let .failed(loadError) = controller.loadState {
+            VStack(spacing: JarvisSpacing.itemGap) {
+                Image(systemName: "wifi.exclamationmark")
+                    .font(.system(size: 28, weight: .medium))
+                    .foregroundStyle(Color.jarvisAccent)
+                Text("\(controller.platform.title) 页面加载失败")
+                    .font(JarvisTypography.cardTitle)
+                Text(loadError)
+                    .font(JarvisTypography.secondary)
+                    .foregroundStyle(Color.jarvisTextSecondary)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(3)
+                Button("重新加载") {
+                    controller.reloadOrStop()
                 }
-                .padding(JarvisSpacing.pageInset)
-                .frame(maxWidth: 420)
-                .jarvisContentSurface(cornerRadius: JarvisMetrics.cardRadius)
-                .transition(JarvisMotion.contentTransition(reduceMotion: reduceMotion))
+                .buttonStyle(JarvisPrimaryButtonStyle())
             }
+            .padding(JarvisSpacing.pageInset)
+            .frame(maxWidth: 420)
+            .jarvisContentSurface(cornerRadius: JarvisMetrics.cardRadius)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .transition(JarvisMotion.contentTransition(reduceMotion: reduceMotion))
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .animation(
-            JarvisMotion.animation(JarvisMotion.content, reduceMotion: reduceMotion),
-            value: controller.loadState
-        )
     }
 }
 

@@ -52,7 +52,7 @@ extension AppModel {
             let gigabytes = Double(recordingsUsage) / (1024 * 1024 * 1024)
             showToast(JarvisFeedbackCopy.recordingsUsageWarning(gigabytes))
         }
-        warnIfMeetingDiskIsLow()
+        warnIfMeetingDiskIsLow(recordingID: id)
 
         do {
             try await meetingRecorder.start(

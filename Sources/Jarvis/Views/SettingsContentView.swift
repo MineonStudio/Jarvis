@@ -125,6 +125,7 @@ struct SettingsView: View {
         switch selection {
         case .general:
             launchAtLoginSettingsCard
+            NotificationSettingsCard()
             WindowDragLayoutSettingsCard()
             ScreenshotLanguagePackSettingsCard()
             onboardingSettingsCard

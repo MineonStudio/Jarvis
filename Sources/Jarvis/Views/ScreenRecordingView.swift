@@ -10,6 +10,7 @@ struct ScreenRecordingView: View {
     @State private var toolbarAlignment = HistoryToolbarAlignment()
     @State private var selectedTimeFilter: ScreenshotTimeFilter = .threeDays
     @State private var pendingDelete: ScreenRecordingRecord?
+    @State private var applyingPendingRecording = false
     private var recorder: ScreenRecordingCoordinator {
         app.screenRecording
     }
@@ -48,8 +49,20 @@ struct ScreenRecordingView: View {
                     .background(HistoryToolbarFrameProbe(alignment: toolbarAlignment, edge: .content))
             }
         )
-        .onChange(of: selectedTimeFilter) { _, _ in selection.clear() }
+        .onAppear(perform: focusPendingRecording)
+        .onChange(of: recorder.pendingRecordID) { _, _ in
+            focusPendingRecording()
+        }
+        .onChange(of: selectedTimeFilter) { _, _ in
+            guard applyingPendingRecording || recorder.pendingRecordID != nil else {
+                selection.clear()
+                return
+            }
+            focusPendingRecording()
+            applyingPendingRecording = false
+        }
         .onChange(of: filteredRecords.map(\.id)) { _, ids in
+            focusPendingRecording()
             selection.retain(ids.contains)
         }
         .confirmationDialog("删除这段屏幕录制？", isPresented: Binding(get: { pendingDelete != nil }, set: {
@@ -63,6 +76,18 @@ struct ScreenRecordingView: View {
                 }; pendingDelete = nil
             }
         } message: { Text("视频会移到废纸篓，录制记录与恢复片段会被删除。") }
+    }
+
+    private func focusPendingRecording() {
+        guard let pendingID = recorder.pendingRecordID else { return }
+        guard let record = recorder.records.first(where: { $0.id == pendingID && $0.completed }) else { return }
+        if !selectedTimeFilter.matches(date: record.createdAt) {
+            applyingPendingRecording = true
+            selectedTimeFilter = .all
+            return
+        }
+        selection.select(pendingID)
+        recorder.pendingRecordID = nil
     }
 
     private var actionToolbar: some View {

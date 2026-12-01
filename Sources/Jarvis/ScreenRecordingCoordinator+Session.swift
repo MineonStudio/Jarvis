@@ -197,17 +197,22 @@ extension ScreenRecordingCoordinator {
         lastSaveSucceeded = false
         var warning = reason
         do { try await closeSegment() } catch { warning = warning ?? error.localizedDescription }
+        let savedID = record.id
         do {
             try await finalize(&record, allowIncompleteSegments: warning != nil)
             lastSaveSucceeded = true
+            let savedTitle = record.title
             finishSession()
             message = warning.map { "\($0) 已保存可用的视频内容。" }
             if let message {
                 app?.showToast(message)
             }
+            app?.notifications.submitRecording(id: savedID, title: savedTitle, saved: true)
         } catch {
+            let savedTitle = record.title
             finishSession()
             message = "保存未完成：\(error.localizedDescription) 临时片段已保留，请在历史中恢复。"
+            app?.notifications.submitRecording(id: savedID, title: savedTitle, saved: false)
         }
     }
 

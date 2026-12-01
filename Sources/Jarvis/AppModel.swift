@@ -69,6 +69,15 @@ enum AppSection: Hashable, Identifiable {
         }
         return nil
     }
+
+    var loadsWebPageImmediately: Bool {
+        switch self {
+        case .aiConversation, .entertainment:
+            true
+        case .home, .gamePlaza, .settings, .skill:
+            false
+        }
+    }
 }
 
 @MainActor
@@ -375,7 +384,11 @@ final class AppModel {
         )
     }
 
-    deinit {
+    let notifications = JarvisNotifier()
+    var pendingSettingsSection: SettingsSection?
+
+    isolated deinit {
+        notifications.stop()
         accessibilityPermissionPollTask?.cancel()
         automaticUpdateTask?.cancel()
         toastDismissTask?.cancel()
@@ -424,6 +437,16 @@ extension AppModel {
         let controller = JarvisWebPlatformController(platform: platform.webPlatform)
         entertainmentControllers[platform] = controller
         return controller
+    }
+
+    /// Start the selected AI and entertainment pages before the user opens them.
+    func prepareSelectedWebPlatforms() {
+        guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else { return }
+        _ = aiConversationController(for: selectedAIProvider)
+        let entertainment = entertainmentController(for: selectedEntertainmentPlatform)
+        if selectedSection != .entertainment {
+            entertainment.suspendMediaPlayback()
+        }
     }
 
     /// 显示器排布变化（拔插外接屏、改分辨率）时收拾场子。

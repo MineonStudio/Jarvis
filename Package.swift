@@ -29,7 +29,7 @@ let package = Package(
         ),
         .testTarget(
             name: "JarvisTests",
-            dependencies: ["Jarvis"],
+            dependencies: ["Jarvis", "LANTransfer"],
             path: "Tests/JarvisTests",
             swiftSettings: [.swiftLanguageMode(.v6)]
         ),

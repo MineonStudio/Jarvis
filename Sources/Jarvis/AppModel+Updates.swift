@@ -67,12 +67,7 @@ extension AppModel {
                 )
                 if hasNewVersion {
                     updateState = .available(release)
-                    if !automatically || lastPromptedUpdate != release {
-                        lastPromptedUpdate = release
-                        updatePromptController.present(release: release) { [weak self] in
-                            self?.downloadAndInstallUpdate()
-                        }
-                    }
+                    await presentDiscoveredUpdate(release, automatically: automatically)
                 } else {
                     updateState = .upToDate
                     if !automatically {
@@ -108,6 +103,7 @@ extension AppModel {
                 let message = Self.updateFailureMessage(error)
                 updateState = .failed(message: message)
                 showToast(message)
+                notifications.submitUpdateFailed()
                 JarvisLog.error(category: .update, event: "install.prepare.failed", error: error)
             }
         }
@@ -116,6 +112,29 @@ extension AppModel {
     @discardableResult
     func launchPreparedUpdateInstaller() -> Bool {
         true
+    }
+
+    func presentAvailableUpdate() {
+        guard case let .available(release) = updateState else {
+            checkForUpdates(automatically: false)
+            return
+        }
+        presentUpdatePrompt(release)
+    }
+
+    private func presentDiscoveredUpdate(_ release: JarvisReleaseInfo, automatically: Bool) async {
+        guard !automatically || lastPromptedUpdate != release else { return }
+        lastPromptedUpdate = release
+        if automatically, await notifications.submitUpdateAvailable(version: release.version) {
+            return
+        }
+        presentUpdatePrompt(release)
+    }
+
+    private func presentUpdatePrompt(_ release: JarvisReleaseInfo) {
+        updatePromptController.present(release: release) { [weak self] in
+            self?.downloadAndInstallUpdate()
+        }
     }
 
     private static func updateFailureMessage(_ error: Error) -> String {
