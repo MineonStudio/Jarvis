@@ -166,11 +166,11 @@ enum ClassicNESGamepad {
     private static func playerSlot(_ index: GCControllerPlayerIndex) -> Int? {
         switch index {
         case .index1:
-            return 0
+            0
         case .index2:
-            return 1
+            1
         default:
-            return nil
+            nil
         }
     }
 
