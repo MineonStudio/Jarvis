@@ -1,0 +1,5 @@
+module JarvisNESHost {
+    header "jarvis_nes.h"
+    link "jarvis-nes"
+    export *
+}
