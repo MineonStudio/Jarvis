@@ -78,6 +78,9 @@ jobs:
           cp /usr/bin/true "$RUNNER_TEMP/jarvis-signing-probe"
           JARVIS_SIGNING_KEYCHAIN="$signing_keychain" ./script/sign_app.sh "$RUNNER_TEMP/jarvis-signing-probe" development
 
+      - name: Build NES core
+        run: ./script/build_nes_engine.sh
+
       - name: Build
         run: swift build -c release --scratch-path "$JARVIS_SWIFTPM_SCRATCH_DIR" -Xswiftc -warnings-as-errors
 

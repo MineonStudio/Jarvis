@@ -197,8 +197,8 @@ private struct JarvisHomePrompt: Identifiable {
             permission: nil
         ),
         .init(
-            id: "mahjong",
-            message: "想打两圈欢乐麻将？可以单人练习，也能和朋友开房对战。",
+            id: "classic-nes",
+            message: "想玩红白机？游戏广场按动作、射击、角色扮演这些类型分好了。",
             destination: .gamePlaza,
             permission: nil
         )
