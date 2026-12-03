@@ -8,7 +8,6 @@ enum AppSection: Hashable, Identifiable {
     case home
     case aiConversation
     case entertainment
-    case gamePlaza
     case settings
     case skill(SkillID)
 
@@ -17,7 +16,6 @@ enum AppSection: Hashable, Identifiable {
         case .home: "home"
         case .aiConversation: "ai-conversation"
         case .entertainment: "entertainment"
-        case .gamePlaza: "game-plaza"
         case .settings: "settings"
         case let .skill(skill): "skill.\(skill.id)"
         }
@@ -28,7 +26,6 @@ enum AppSection: Hashable, Identifiable {
         case .home: "首页"
         case .aiConversation: "AI聚合"
         case .entertainment: "娱乐广场"
-        case .gamePlaza: "游戏广场"
         case .settings: "设置"
         case let .skill(skill): skill.title
         }
@@ -39,7 +36,6 @@ enum AppSection: Hashable, Identifiable {
         case .home: "首页"
         case .aiConversation: "AI聚合"
         case .entertainment: "娱乐广场"
-        case .gamePlaza: "游戏广场"
         case .settings: "设置"
         case .skill(.screenshot): "截图"
         case .skill(.screenRecording): "屏幕录制"
@@ -57,7 +53,6 @@ enum AppSection: Hashable, Identifiable {
         case .home: "house"
         case .aiConversation: "sparkles"
         case .entertainment: "play.rectangle"
-        case .gamePlaza: "gamecontroller"
         case .settings: "gearshape"
         case let .skill(skill): skill.icon
         }
@@ -74,7 +69,7 @@ enum AppSection: Hashable, Identifiable {
         switch self {
         case .aiConversation, .entertainment:
             true
-        case .home, .gamePlaza, .settings, .skill:
+        case .home, .settings, .skill:
             false
         }
     }

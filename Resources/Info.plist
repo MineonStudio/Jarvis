@@ -49,12 +49,11 @@
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_http._tcp</string>
-		<string>_mahjong._tcp</string>
 	</array>
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Jarvis 用于在局域网麻将对局和文件传输中发现并连接同一网络的设备。</string>
+	<string>Jarvis 用于在局域网文件传输中发现并连接同一网络的设备。</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Jarvis 在屏幕录制和会议记录中使用麦克风保存你的发言，也用于聊天网页的语音输入和语音通话；录制文件保存在本机。</string>
 	<key>NSScreenCaptureUsageDescription</key>

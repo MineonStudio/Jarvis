@@ -79,7 +79,7 @@ private struct JarvisHomePrompt: Identifiable {
     var illustration: String {
         switch destination {
         case .skill(.screenshot), .skill(.screenRecording): "capture"
-        case .skill(.wallpaper), .gamePlaza, .entertainment: "relax"
+        case .skill(.wallpaper), .entertainment: "relax"
         default: "organize"
         }
     }
@@ -97,8 +97,8 @@ private struct JarvisHomePrompt: Identifiable {
         case .skill(.lanTransfer): return "让文件在设备间自由流动"
         case .skill(.windowLayout): return "给工作留一个整齐的桌面"
         case .skill(.wallpaper): return "换一张壁纸，换一种心情"
+        case .entertainment: return "忙完之后，轻松一下"
         case .aiConversation: return "给灵感找一个好搭档"
-        case .gamePlaza, .entertainment: return "忙完之后，轻松一下"
         default: return "用好 Jarvis 的每一个小工具"
         }
     }
@@ -139,7 +139,7 @@ private struct JarvisHomePrompt: Identifiable {
         .init(
             id: "work-companion",
             message: "我是 Jarvis。办公时帮你处理琐事，休息时一起放松。",
-            destination: .gamePlaza,
+            destination: .entertainment,
             permission: nil
         ),
         .init(
@@ -194,12 +194,6 @@ private struct JarvisHomePrompt: Identifiable {
             id: "entertainment",
             message: "忙完了就放松一下吧。娱乐广场里可以看看你喜欢的平台内容。",
             destination: .entertainment,
-            permission: nil
-        ),
-        .init(
-            id: "classic-nes",
-            message: "想玩红白机？游戏广场按动作、射击、角色扮演这些类型分好了。",
-            destination: .gamePlaza,
             permission: nil
         )
     ]

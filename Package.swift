@@ -1,12 +1,6 @@
 // swift-tools-version: 6.2
 import PackageDescription
 
-// The NES core is built by script/build_nes_engine.sh into this directory.
-let nesLibraryDirectory = "/Users/Shared/Jarvis/NESEngine/release"
-let nesLinkerSettings: [LinkerSetting] = [
-    .unsafeFlags(["-L\(nesLibraryDirectory)"])
-]
-
 let package = Package(
     name: "Jarvis",
     platforms: [
@@ -24,27 +18,20 @@ let package = Package(
             path: "Sources/LANTransfer",
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
-        .systemLibrary(
-            name: "JarvisNESHost",
-            path: "Engine/NES/host/include"
-        ),
         .executableTarget(
             name: "Jarvis",
             dependencies: [
                 "LANTransfer",
-                "JarvisDesignSystem",
-                "JarvisNESHost"
+                "JarvisDesignSystem"
             ],
             path: "Sources/Jarvis",
-            swiftSettings: [.swiftLanguageMode(.v6)],
-            linkerSettings: nesLinkerSettings
+            swiftSettings: [.swiftLanguageMode(.v6)]
         ),
         .testTarget(
             name: "JarvisTests",
-            dependencies: ["Jarvis", "LANTransfer", "JarvisNESHost"],
+            dependencies: ["Jarvis", "LANTransfer"],
             path: "Tests/JarvisTests",
-            swiftSettings: [.swiftLanguageMode(.v6)],
-            linkerSettings: nesLinkerSettings
+            swiftSettings: [.swiftLanguageMode(.v6)]
         ),
         .testTarget(
             name: "LANTransferTests",
