@@ -204,17 +204,6 @@ struct AICompletionOptions: Equatable, Sendable {
         temperature: 0.7,
         responseFormat: .jsonObject
     )
-
-    /// A tile name or a 1-based action index. Thinking stays off so those few
-    /// characters are the completion, not a chain of thought cut off at the cap.
-    static let mahjongDecision = Self(
-        task: "mahjong-decision",
-        temperature: 0,
-        responseFormat: .plainText,
-        timeoutSeconds: 10,
-        maxOutputTokens: 32,
-        suppressesReasoning: true
-    )
 }
 
 protocol AITextCompletionAPI: Sendable {

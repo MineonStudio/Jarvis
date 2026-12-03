@@ -21,8 +21,5 @@ DerivedData/
 
 Engine/Meeting/target/
 
-# Local NES ROMs. The catalog JSON is tracked; the game files stay on this machine.
-/Resources/ClassicNES/roms/
-
 # Python automation test caches
 __pycache__/

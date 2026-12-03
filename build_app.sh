@@ -40,7 +40,6 @@ ICON_ASSET_NAME="jarvis-${JARVIS_VERSION//./-}"
 
 cd "$ROOT_DIR"
 ./script/build_meeting_engine.sh
-./script/build_nes_engine.sh
 SWIFT_BUILD_ARGUMENTS=(-c release --scratch-path "$SWIFTPM_SCRATCH_DIR")
 if [[ "${JARVIS_WARNINGS_AS_ERRORS:-0}" == 1 ]]; then
   SWIFT_BUILD_ARGUMENTS+=(-Xswiftc -warnings-as-errors)
@@ -54,7 +53,6 @@ cp "$BUILD_DIR/Jarvis" "$APP_DIR/Contents/MacOS/Jarvis"
 mkdir -p "$APP_DIR/Contents/Helpers" "$APP_DIR/Contents/Resources/Licenses"
 cp "${JARVIS_ENGINE_BUILD_DIR:-/Users/Shared/Jarvis/MeetingEngine}/release/jarvis-meeting-engine" "$APP_DIR/Contents/Helpers/"
 cp "$ROOT_DIR/Engine/Meeting/vendor/Tingo-LICENSE" "$APP_DIR/Contents/Resources/Licenses/"
-cp "$ROOT_DIR/Engine/NES/fceumm/COPYING" "$APP_DIR/Contents/Resources/Licenses/FCEUmm-GPL-2.0.txt"
 cp "$ROOT_DIR/Resources/Info.plist" "$APP_DIR/Contents/Info.plist"
 
 if [[ -d "$ROOT_DIR/Resources/AIProviderIcons" ]]; then
@@ -69,12 +67,6 @@ if [[ -d "$ROOT_DIR/Resources/AIProviderIcons" ]]; then
      "$APP_DIR/Contents/Resources/AIProviderIcons/"
 fi
 
-if [[ -d "$ROOT_DIR/Resources/WallpaperSourceIcons" ]]; then
-  mkdir -p "$APP_DIR/Contents/Resources/WallpaperSourceIcons"
-  cp "$ROOT_DIR/Resources/WallpaperSourceIcons"/*.png \
-     "$APP_DIR/Contents/Resources/WallpaperSourceIcons/"
-fi
-
 if [[ -d "$ROOT_DIR/Resources/EntertainmentIcons" ]]; then
   mkdir -p "$APP_DIR/Contents/Resources/EntertainmentIcons"
   for staleIcon in "$APP_DIR/Contents/Resources/EntertainmentIcons"/*.svg(N); do
@@ -84,22 +76,10 @@ if [[ -d "$ROOT_DIR/Resources/EntertainmentIcons" ]]; then
      "$APP_DIR/Contents/Resources/EntertainmentIcons/"
 fi
 
-if [[ -d "$ROOT_DIR/Resources/GameArtwork" ]]; then
-  mkdir -p "$APP_DIR/Contents/Resources/GameArtwork"
-  cp "$ROOT_DIR/Resources/GameArtwork"/*.svg \
-     "$APP_DIR/Contents/Resources/GameArtwork/"
-  cp "$ROOT_DIR/Resources/GameArtwork/mahjong-launch-background.png" \
-     "$APP_DIR/Contents/Resources/GameArtwork/"
-  cp "$ROOT_DIR/Resources/GameArtwork/mahjong-poster.png" \
-     "$APP_DIR/Contents/Resources/GameArtwork/"
-  if [[ -d "$ROOT_DIR/Resources/GameArtwork/Avatars" ]]; then
-    mkdir -p "$APP_DIR/Contents/Resources/GameArtwork/Avatars"
-    for staleAvatar in "$APP_DIR/Contents/Resources/GameArtwork/Avatars"/*.png(N); do
-      rm -f "$staleAvatar"
-    done
-    cp "$ROOT_DIR/Resources/GameArtwork/Avatars"/*.png \
-       "$APP_DIR/Contents/Resources/GameArtwork/Avatars/"
-  fi
+if [[ -d "$ROOT_DIR/Resources/WallpaperSourceIcons" ]]; then
+  mkdir -p "$APP_DIR/Contents/Resources/WallpaperSourceIcons"
+  cp "$ROOT_DIR/Resources/WallpaperSourceIcons"/*.png \
+     "$APP_DIR/Contents/Resources/WallpaperSourceIcons/"
 fi
 
 if [[ -d "$ROOT_DIR/Resources/MacModels" ]]; then
@@ -115,30 +95,6 @@ fi
 if [[ -d "$ROOT_DIR/Resources/HomeTips" ]]; then
   mkdir -p "$APP_DIR/Contents/Resources/HomeTips"
   cp "$ROOT_DIR/Resources/HomeTips/"*.png "$APP_DIR/Contents/Resources/HomeTips/"
-fi
-
-if [[ -d "$ROOT_DIR/Resources/MahjongAudio" ]]; then
-  rm -rf "$APP_DIR/Contents/Resources/MahjongAudio"
-  ditto "$ROOT_DIR/Resources/MahjongAudio" "$APP_DIR/Contents/Resources/MahjongAudio"
-fi
-
-rm -f "$APP_DIR/Contents/Frameworks/libjarvis-nes.dylib"
-mkdir -p "$APP_DIR/Contents/Resources/ClassicNES"
-cp "$ROOT_DIR/Resources/ClassicNES/index-zh-cn.json" \
-  "$APP_DIR/Contents/Resources/ClassicNES/index-zh-cn.json"
-# ROMs and generated covers stay on this machine. Development bundles can
-# copy them so the local plaza is playable. Release archives never include them.
-if [[ "${JARVIS_DEV_BUILD:-0}" == 1 ]]; then
-  CLASSIC_ROM_DIR="${JARVIS_CLASSIC_NES_DIR:-$HOME/Library/Application Support/Jarvis-Dev/ClassicNES/roms}"
-  if [[ -d "$CLASSIC_ROM_DIR" ]]; then
-    rm -rf "$APP_DIR/Contents/Resources/ClassicNES/roms"
-    ditto "$CLASSIC_ROM_DIR" "$APP_DIR/Contents/Resources/ClassicNES/roms"
-  fi
-  CLASSIC_COVER_DIR="${JARVIS_CLASSIC_NES_COVER_DIR:-$HOME/Library/Application Support/Jarvis-Dev/ClassicNES/covers}"
-  if [[ -d "$CLASSIC_COVER_DIR" ]]; then
-    rm -rf "$APP_DIR/Contents/Resources/ClassicNES/covers"
-    ditto "$CLASSIC_COVER_DIR" "$APP_DIR/Contents/Resources/ClassicNES/covers"
-  fi
 fi
 
 # Keep production builds compatible with the installed app. Development

@@ -138,7 +138,7 @@ struct ContentView: View {
     }
 
     private var bottomNavigationItems: [AppSection] {
-        [.skill(.wallpaper), .gamePlaza, .entertainment]
+        [.skill(.wallpaper), .entertainment]
     }
 
     private var navigationTargetID: String {
@@ -151,8 +151,6 @@ struct ContentView: View {
             "ai-conversation|\(app.selectedAIProvider.id)"
         case .entertainment:
             "entertainment|\(app.selectedEntertainmentPlatform.id)"
-        case .gamePlaza:
-            "game-plaza"
         case .settings:
             "settings"
         }
@@ -164,7 +162,6 @@ struct ContentView: View {
         case .home: JarvisHomeView(pointerTracker: homePointerTracker, monitor: homeMonitor)
         case .aiConversation: AIConversationView()
         case .entertainment: EntertainmentView()
-        case .gamePlaza: GamePlazaView()
         case .settings: SettingsView(selection: $settingsSelection)
         case .skill(.screenshot): ScreenshotView()
         case .skill(.screenRecording): ScreenRecordingView()
