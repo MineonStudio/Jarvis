@@ -19,6 +19,10 @@ final class MeetingTitleTests: XCTestCase {
         XCTAssertTrue(received?.prompt.contains(summary.overview) == true)
         XCTAssertTrue(received?.prompt.contains("上线安排") == true)
         XCTAssertEqual(received?.task, "meeting-title")
+        XCTAssertGreaterThanOrEqual(
+            received?.maxOutputTokens ?? 0, 1024,
+            "The title request must leave room for reasoning tokens before the JSON answer"
+        )
     }
 
     func testInvalidOrExplanatoryNamesAreRejected() throws {
@@ -69,14 +73,25 @@ final class MeetingTitleTests: XCTestCase {
 }
 
 private actor TitleTestAPI: AITextCompletionAPI {
-    struct Received: Sendable { let configuration: AIAPIConfiguration; let prompt: String; let task: String }
+    struct Received: Sendable {
+        let configuration: AIAPIConfiguration
+        let prompt: String
+        let task: String
+        let maxOutputTokens: Int?
+    }
+
     private(set) var received: Received?
     func complete(systemPrompt: String, userPrompt: String, configuration: AIAPIConfiguration) async throws -> String {
         try await complete(systemPrompt: systemPrompt, userPrompt: userPrompt, configuration: configuration, options: .standardJSON)
     }
 
     func complete(systemPrompt _: String, userPrompt: String, configuration: AIAPIConfiguration, options: AICompletionOptions) async throws -> String {
-        received = Received(configuration: configuration, prompt: userPrompt, task: options.task)
+        received = Received(
+            configuration: configuration,
+            prompt: userPrompt,
+            task: options.task,
+            maxOutputTokens: options.maxOutputTokens
+        )
         return "{\"title\":\"支付模块修复与上线安排\"}"
     }
 }

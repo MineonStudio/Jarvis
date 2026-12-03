@@ -32,7 +32,11 @@ struct MeetingTitleService: Sendable {
                 temperature: 0.2,
                 responseFormat: .jsonObject,
                 timeoutSeconds: 30,
-                maxOutputTokens: 128,
+                // A title needs only a few dozen tokens, but reasoning models spend
+                // `max_tokens` on their thinking first. A 128-token cap let providers
+                // such as GLM finish with `finish_reason: length`, so the JSON never
+                // arrived and the meeting kept its "未命名会议" placeholder.
+                maxOutputTokens: 2048,
                 suppressesReasoning: true
             )
         )
