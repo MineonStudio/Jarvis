@@ -45,8 +45,8 @@ enum JarvisWebPlatformNavigationPolicy {
         guard let url else {
             return .cancel
         }
-        // 子帧（嵌入的 iframe 等）保持放行；主帧——包括弹窗主帧——一律走白名单判定。
-        // window.open 产生的弹窗此前被整段放行，钓鱼页可在弹窗内跳转任意域名。
+        // 子帧保持放行。主帧走平台白名单；登录回跳见 JarvisWebSignInHosts。
+        // 弹窗主帧不能整段放行，否则钓鱼页可在弹窗内跳到任意域名。
         if !isMainFrame {
             return .allow
         }
@@ -66,7 +66,7 @@ enum JarvisWebPlatformNavigationPolicy {
             return true
         }
         guard scheme == "https", let host = url.host else { return false }
-        return allowsHost(host)
+        return allowsHost(host) || JarvisWebSignInHosts.allows(url)
     }
 
     static func allowsResponse(_ response: URLResponse, canShowMIMEType: Bool) -> Bool {
