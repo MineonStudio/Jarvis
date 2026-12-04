@@ -45,7 +45,7 @@ enum JarvisWebPlatformNavigationPolicy {
         guard let url else {
             return .cancel
         }
-        // 子帧保持放行。主帧走平台白名单；登录回跳见 JarvisWebSignInHosts。
+        // 子帧保持放行。主帧走平台白名单；登录回跳由 JarvisWebSignInTracker 接着放行。
         // 弹窗主帧不能整段放行，否则钓鱼页可在弹窗内跳到任意域名。
         if !isMainFrame {
             return .allow
@@ -369,6 +369,8 @@ final class JarvisWebPlatformController: NSObject, ObservableObject {
     private var canGoForwardObservation: NSKeyValueObservation?
     private var fullscreenObservation: NSKeyValueObservation?
     private var popupWebViews: [WKWebView] = []
+    /// 登录开始后，后续回跳都留在这个状态里，直到回到平台页面。
+    private let signInTracker = JarvisWebSignInTracker()
     /// 改进 #4：同时存在的 `window.open` 弹窗上限。每个弹窗是独立 WKWebView +
     /// WebContent 进程，恶意页面可批量 window.open 耗尽内存。达到上限后新的
     /// window.open 直接拒绝（返回 nil），用户关掉旧弹窗后可再开。
@@ -585,23 +587,16 @@ extension JarvisWebPlatformController: WKNavigationDelegate {
         decidePolicyFor navigationAction: WKNavigationAction,
         decisionHandler: @escaping @MainActor @Sendable (WKNavigationActionPolicy) -> Void
     ) {
-        let isMainFrame = navigationAction.targetFrame?.isMainFrame ?? (webView === self.webView)
-        switch JarvisWebPlatformNavigationPolicy.decision(
-            url: navigationAction.request.url,
-            isMainFrame: isMainFrame,
-            shouldDownload: navigationAction.shouldPerformDownload,
+        let decision = signInTracker.decide(
+            navigationAction: navigationAction,
+            webView: webView,
+            isPrimaryWebView: webView === self.webView,
             allowsHost: platform.allowsHost
-        ) {
-        case .allow:
-            decisionHandler(.allow)
-        case .openExternally:
-            if let url = navigationAction.request.url {
-                NSWorkspace.shared.open(url)
-            }
-            decisionHandler(.cancel)
-        case .cancel:
-            decisionHandler(.cancel)
+        )
+        if decision == .openExternally, let url = navigationAction.request.url {
+            NSWorkspace.shared.open(url)
         }
+        decisionHandler(decision == .allow ? .allow : .cancel)
     }
 
     func webView(
@@ -679,9 +674,12 @@ extension JarvisWebPlatformController: WKUIDelegate {
         }
 
         if navigationAction.navigationType == .linkActivated {
-            if let url = navigationAction.request.url,
-               JarvisWebPlatformNavigationPolicy.isAllowedNavigation(url, allowsHost: platform.allowsHost)
-            {
+            let allowed = signInTracker.allowsInAppLink(
+                navigationAction: navigationAction,
+                webView: webView,
+                allowsHost: platform.allowsHost
+            )
+            if allowed {
                 webView.load(navigationAction.request)
             } else if let url = navigationAction.request.url,
                       url.scheme == "http" || url.scheme == "https"
@@ -712,10 +710,12 @@ extension JarvisWebPlatformController: WKUIDelegate {
         if isMediaSuspended {
             popup.setAllMediaPlaybackSuspended(true) {}
         }
+        signInTracker.inherit(from: ObjectIdentifier(webView), to: ObjectIdentifier(popup))
         return popup
     }
 
     func webViewDidClose(_ webView: WKWebView) {
+        signInTracker.reset(webViewID: ObjectIdentifier(webView))
         webView.removeFromSuperview()
         popupWebViews.removeAll { $0 === webView }
         popupFullscreenObservations[ObjectIdentifier(webView)]?.invalidate()

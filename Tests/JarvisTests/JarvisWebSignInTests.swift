@@ -69,6 +69,80 @@ final class JarvisWebSignInTests: XCTestCase {
         )
     }
 
+    func testOAuthCallbackStaysInsideUntilThePlatformPageReturns() {
+        let grok = AIConversationProvider.grok.allowsHost
+        var state = JarvisWebSignInState()
+
+        let authorize = URL(string: "https://x.com/i/oauth2/authorize?redirect_uri=https%3A%2F%2Faccounts.x.ai%2F")
+        let exchange = URL(string: "https://accounts.spacexsi.com/exchange-token/?code=abc&state=xyz")
+        let relay = URL(string: "https://www.google.com/url?q=https%3A%2F%2Fgrok.com%2F")
+        let home = URL(string: "https://grok.com/")
+        let article = URL(string: "https://example.com/story")
+
+        var decision: JarvisWebPlatformNavigationDecision
+        (decision, state) = state.decide(
+            url: authorize,
+            sourceURL: URL(string: "https://grok.com/"),
+            isMainFrame: true,
+            shouldDownload: false,
+            allowsHost: grok
+        )
+        XCTAssertEqual(decision, .allow)
+        XCTAssertTrue(state.isSigningIn)
+
+        (decision, state) = state.decide(
+            url: exchange,
+            sourceURL: authorize,
+            isMainFrame: true,
+            shouldDownload: false,
+            allowsHost: grok
+        )
+        XCTAssertEqual(decision, .allow)
+        XCTAssertTrue(state.isSigningIn)
+
+        (decision, state) = state.decide(
+            url: relay,
+            sourceURL: exchange,
+            isMainFrame: true,
+            shouldDownload: false,
+            allowsHost: grok
+        )
+        XCTAssertEqual(decision, .allow)
+        XCTAssertTrue(state.isSigningIn)
+
+        (decision, state) = state.decide(
+            url: home,
+            sourceURL: relay,
+            isMainFrame: true,
+            shouldDownload: false,
+            allowsHost: grok
+        )
+        XCTAssertEqual(decision, .allow)
+        XCTAssertFalse(state.isSigningIn)
+
+        (decision, _) = state.decide(
+            url: article,
+            sourceURL: home,
+            isMainFrame: true,
+            shouldDownload: false,
+            allowsHost: grok
+        )
+        XCTAssertEqual(decision, .openExternally)
+    }
+
+    func testCallbackFromTheSignInPageStaysInsideBeforeTheSessionIsRecorded() {
+        let state = JarvisWebSignInState()
+        let (decision, next) = state.decide(
+            url: URL(string: "https://accounts.spacexsi.com/exchange-token/?code=abc"),
+            sourceURL: URL(string: "https://accounts.google.com/o/oauth2/v2/auth"),
+            isMainFrame: true,
+            shouldDownload: false,
+            allowsHost: AIConversationProvider.grok.allowsHost
+        )
+        XCTAssertEqual(decision, .allow)
+        XCTAssertTrue(next.isSigningIn)
+    }
+
     func testSignInNavigationStillCancelsDownloadsAndBlocksCustomSchemes() {
         XCTAssertEqual(
             JarvisWebPlatformNavigationPolicy.decision(
@@ -88,6 +162,32 @@ final class JarvisWebSignInTests: XCTestCase {
             ),
             .cancel
         )
+        let signingIn = JarvisWebSignInState(isSigningIn: true)
+        let (download, _) = signingIn.decide(
+            url: URL(string: "https://accounts.spacexsi.com/exchange-token/?code=abc"),
+            sourceURL: URL(string: "https://x.com/i/oauth2/authorize"),
+            isMainFrame: true,
+            shouldDownload: true,
+            allowsHost: AIConversationProvider.grok.allowsHost
+        )
+        XCTAssertEqual(download, .cancel)
+        let (customScheme, _) = signingIn.decide(
+            url: URL(string: "com.grok.oauth://callback"),
+            sourceURL: URL(string: "https://x.com/i/oauth2/authorize"),
+            isMainFrame: true,
+            shouldDownload: false,
+            allowsHost: AIConversationProvider.grok.allowsHost
+        )
+        XCTAssertEqual(customScheme, .cancel)
+        let (loopback, stillSigningIn) = signingIn.decide(
+            url: URL(string: "http://127.0.0.1:56121/callback?code=abc"),
+            sourceURL: URL(string: "https://auth.x.ai/oauth2/authorize"),
+            isMainFrame: true,
+            shouldDownload: false,
+            allowsHost: AIConversationProvider.grok.allowsHost
+        )
+        XCTAssertEqual(loopback, .allow)
+        XCTAssertTrue(stillSigningIn.isSigningIn)
     }
 
     private func assertDecision(
