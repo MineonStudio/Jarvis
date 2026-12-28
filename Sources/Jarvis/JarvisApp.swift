@@ -64,7 +64,7 @@ struct JarvisApp: App {
         memoryPressureMonitor = JarvisMemoryPressureMonitor {
             Task { @MainActor in
                 JarvisThumbnailCache.purge()
-                ClipboardItemPreview.purgeVideoThumbnailCache()
+                ResumeTemplatePreviewRenderer.purgeCache()
                 WallpaperImageLoader.purgeCache()
             }
         }

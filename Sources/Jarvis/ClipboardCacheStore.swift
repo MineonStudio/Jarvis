@@ -259,29 +259,29 @@ final class ClipboardCacheStore: @unchecked Sendable {
             var unusableRecordCount = 0
 
             for item in items {
-                let references: [(String, String)] = [
-                    ("textPath", item.textPath),
-                    ("imagePath", item.imagePath),
-                    ("filePath", item.filePath),
-                    ("thumbnailPath", item.thumbnailPath)
-                ].compactMap { name, path in
-                    path.map { (name, $0) }
-                }
-                referenceCount += references.count
-                for (referenceType, path) in references where !fileManager.fileExists(atPath: path) {
+                func check(_ path: String?, as type: String) -> Bool {
+                    guard let path else { return false }
+                    referenceCount += 1
+                    if fileManager.fileExists(atPath: path) {
+                        return true
+                    }
                     missingReferenceCount += 1
                     missingByKind[item.kind.rawValue, default: 0] += 1
-                    missingByReferenceType[referenceType, default: 0] += 1
+                    missingByReferenceType[type, default: 0] += 1
+                    return false
                 }
+                let hasText = check(item.textPath, as: "textPath")
+                let hasImage = check(item.imagePath, as: "imagePath")
+                let hasFile = check(item.filePath, as: "filePath")
+                _ = check(item.thumbnailPath, as: "thumbnailPath")
 
-                let isUsable: Bool = switch item.kind {
+                let isUsable = switch item.kind {
                 case .text:
-                    item.text != nil
-                        || (item.textPath.map { fileManager.fileExists(atPath: $0) } ?? false)
+                    item.text != nil || hasText
                 case .image:
-                    item.imagePath.map { fileManager.fileExists(atPath: $0) } ?? false
+                    hasImage
                 case .file, .video:
-                    item.filePath.map { fileManager.fileExists(atPath: $0) } ?? false
+                    hasFile
                 }
                 if !isUsable {
                     unusableRecordCount += 1

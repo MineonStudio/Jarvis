@@ -338,76 +338,17 @@ final class JarvisMenuBarController: NSObject, NSMenuDelegate {
 
 extension JarvisMenuBarController {
     static func makeMenuBarIcon() -> NSImage {
-        makeTemplateIcon(
-            from: JarvisMascotVector.makeMenuBarImage(),
-            pointSize: menuBarIconPointSize.width
-        )
-    }
-
-    private static func makeTemplateIcon(from base: NSImage, pointSize: CGFloat) -> NSImage {
-        guard let representation = rasterize(base, pointSize: pointSize) else {
-            let fallback = base.copy() as? NSImage ?? base
-            fallback.size = NSSize(width: pointSize, height: pointSize)
-            fallback.isTemplate = true
-            return fallback
+        // Draw the vector at the status item's backing scale, without a large
+        // intermediate bitmap or a second pass over its alpha channel.
+        let image = NSImage(size: menuBarIconPointSize, flipped: true) { bounds in
+            NSColor.black.setFill()
+            let body = NSBezierPath(cgPath: JarvisMascotVector.fittedPath(JarvisMascotVector.bodyPath, in: bounds).cgPath)
+            body.windingRule = .evenOdd
+            body.fill()
+            NSBezierPath(cgPath: JarvisMascotVector.fittedPath(JarvisMascotVector.eyesPath, in: bounds).cgPath).fill()
+            return true
         }
-
-        // Preserve the source alpha as the shape and discard its fixed RGB
-        // color. AppKit then applies the correct light/dark menu-bar tint.
-        monochromeMask(representation)
-        let image = NSImage(size: NSSize(width: pointSize, height: pointSize))
-        image.addRepresentation(representation)
         image.isTemplate = true
         return image
-    }
-
-    private static func rasterize(_ base: NSImage, pointSize: CGFloat) -> NSBitmapImageRep? {
-        let scale = max(NSScreen.main?.backingScaleFactor ?? 2, 2)
-        let pixelSize = Int((pointSize * scale).rounded())
-        guard let representation = NSBitmapImageRep(
-            bitmapDataPlanes: nil,
-            pixelsWide: pixelSize,
-            pixelsHigh: pixelSize,
-            bitsPerSample: 8,
-            samplesPerPixel: 4,
-            hasAlpha: true,
-            isPlanar: false,
-            colorSpaceName: .deviceRGB,
-            bytesPerRow: 0,
-            bitsPerPixel: 0
-        ) else {
-            return nil
-        }
-
-        representation.size = NSSize(width: pointSize, height: pointSize)
-        NSGraphicsContext.saveGraphicsState()
-        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: representation)
-        NSGraphicsContext.current?.imageInterpolation = .high
-        NSColor.clear.setFill()
-        NSRect(x: 0, y: 0, width: pointSize, height: pointSize).fill()
-        base.draw(
-            in: NSRect(x: 0, y: 0, width: pointSize, height: pointSize),
-            from: .zero,
-            operation: .sourceOver,
-            fraction: 1
-        )
-        NSGraphicsContext.restoreGraphicsState()
-        return representation
-    }
-
-    private static func monochromeMask(_ representation: NSBitmapImageRep) {
-        guard let data = representation.bitmapData else { return }
-        let bytesPerPixel = max(representation.bitsPerPixel / 8, 4)
-        for y in 0 ..< representation.pixelsHigh {
-            let row = data.advanced(by: y * representation.bytesPerRow)
-            for x in 0 ..< representation.pixelsWide {
-                let pixel = row.advanced(by: x * bytesPerPixel)
-                let alpha = pixel[3]
-                pixel[0] = 0
-                pixel[1] = 0
-                pixel[2] = 0
-                pixel[3] = alpha
-            }
-        }
     }
 }

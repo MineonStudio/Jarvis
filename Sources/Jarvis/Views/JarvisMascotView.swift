@@ -3,6 +3,9 @@ import SwiftUI
 
 struct JarvisMascotView: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.appearsActive) private var appearsActive
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var gazeOffset: CGSize = .zero
     @State private var isBlinking = false
@@ -16,9 +19,18 @@ struct JarvisMascotView: View {
     let diameter: CGFloat
     let pointerDirection: CGSize?
     let promptBubble: AnyView
+    var isIdle = false
 
     private var isPointerTracking: Bool {
         pointerDirection != nil
+    }
+
+    private var animatesAutomatically: Bool {
+        scenePhase == .active && appearsActive && !reduceMotion
+    }
+
+    private var animatesEyes: Bool {
+        animatesAutomatically && !isIdle
     }
 
     private var displayedGazeOffset: CGSize {
@@ -73,7 +85,7 @@ struct JarvisMascotView: View {
         if isPointerTracking {
             return "正在注视指针"
         }
-        return "待命，会眨眼并环视"
+        return animatesEyes ? "待命，会眨眼并环视" : "待命"
     }
 
     var body: some View {
@@ -104,14 +116,21 @@ struct JarvisMascotView: View {
         .animation(.spring(response: 0.30, dampingFraction: 0.82), value: isPointerTracking)
         .animation(.interactiveSpring(response: 0.14, dampingFraction: 0.84), value: pointerDirection?.width)
         .animation(.interactiveSpring(response: 0.14, dampingFraction: 0.84), value: pointerDirection?.height)
-        .task {
+        .task(id: animatesEyes && !isPointerTracking) {
+            guard animatesEyes, !isPointerTracking else { return }
             await gazeLoop()
         }
-        .task {
+        .task(id: animatesEyes) {
+            guard animatesEyes else { return }
+            defer { isBlinking = false }
             await blinkLoop()
         }
-        .task {
-            await breathingLoop()
+        .task(id: animatesAutomatically) {
+            // A single breath on activation lets SwiftUI stop drawing between gestures.
+            guard animatesAutomatically else { return }
+            withAnimation(.easeInOut(duration: 1.25)) { isBreathing = true }
+            let completed = await pause(for: 1.25)
+            withAnimation(completed ? .easeInOut(duration: 1.25) : nil) { isBreathing = false }
         }
     }
 
@@ -189,8 +208,8 @@ struct JarvisMascotView: View {
 
     private func gazeLoop() async {
         while !Task.isCancelled {
-            guard await pause(for: Double.random(in: 0.55 ... 1.45)) else { return }
-            guard !isDragging, !isPointerTracking else { continue }
+            guard await pause(for: Double.random(in: 2.5 ... 5)) else { return }
+            guard !isDragging else { continue }
 
             withAnimation(.spring(response: 0.24, dampingFraction: 0.72, blendDuration: 0.02)) {
                 gazeOffset = CGSize(
@@ -212,20 +231,6 @@ struct JarvisMascotView: View {
             withAnimation(.easeInOut(duration: 0.12)) {
                 isBlinking = false
             }
-        }
-    }
-
-    private func breathingLoop() async {
-        while !Task.isCancelled {
-            withAnimation(.easeInOut(duration: 1.25)) {
-                isBreathing = true
-            }
-            guard await pause(for: 1.25) else { return }
-
-            withAnimation(.easeInOut(duration: 1.25)) {
-                isBreathing = false
-            }
-            guard await pause(for: 1.25) else { return }
         }
     }
 
@@ -392,22 +397,6 @@ enum JarvisMascotVector {
             ty: availableRect.midY - sourceBounds.midY * scale
         )
         return path.applying(transform)
-    }
-
-    static func makeMenuBarImage(sourceSize: CGFloat = 1024) -> NSImage {
-        let size = NSSize(width: sourceSize, height: sourceSize)
-        let image = NSImage(size: size)
-        image.lockFocusFlipped(true)
-        defer { image.unlockFocus() }
-
-        NSColor.white.setFill()
-        let bounds = CGRect(origin: .zero, size: size)
-        let body = NSBezierPath(cgPath: fittedPath(bodyPath, in: bounds).cgPath)
-        body.windingRule = .evenOdd
-        body.fill()
-
-        NSBezierPath(cgPath: fittedPath(eyesPath, in: bounds).cgPath).fill()
-        return image
     }
 
     private static func parse(_ pathData: String) -> Path {

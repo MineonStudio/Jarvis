@@ -29,10 +29,9 @@ extension AppModel {
     private func applyStartupSnapshot(_ snapshot: JarvisStartupSnapshot) {
         clipboardItems = snapshot.clipboardItems
         screenshotHistory = snapshot.screenshotHistory
-        latestScreenshotData = snapshot.cachedScreenshot
         clipboardCacheUsage = snapshot.clipboardCacheUsage
 
-        let audit = clipboardCacheStore.audit(items: clipboardItems)
+        let audit = snapshot.clipboardCacheAudit
         JarvisLog.notice(
             category: .clipboard,
             event: "cache.startupAudit",
@@ -46,7 +45,7 @@ extension AppModel {
         )
 
         // 旧版本只有一张工作截图。历史为空时补进历史，但补这一份也不能超出共享空间。
-        if screenshotHistory.isEmpty, let cachedScreenshot = snapshot.cachedScreenshot {
+        if screenshotHistory.isEmpty, let cachedScreenshot = snapshot.screenshotForMigration {
             let incoming = Int64(cachedScreenshot.count)
             let clipboard = clipboardCacheStore.usage()
             let latestBytes = screenshotCacheStore.storedBytes()
@@ -57,6 +56,7 @@ extension AppModel {
             )
             if fits, let migratedItem = screenshotHistoryStore.add(data: cachedScreenshot) {
                 screenshotHistory = [migratedItem]
+                refreshClipboardCacheUsage()
             } else if !fits {
                 JarvisLog.notice(
                     category: .storage,
@@ -70,8 +70,7 @@ extension AppModel {
         migrateClipboardTextCache()
         configureClipboardRecording()
         configureClipboardCacheAutoCleanup()
-        refreshClipboardCacheUsage()
-        if latestScreenshotData != nil {
+        if snapshot.hasCachedScreenshot {
             statusMessage = "已恢复上次缓存的截图"
         }
         backfillImageText()

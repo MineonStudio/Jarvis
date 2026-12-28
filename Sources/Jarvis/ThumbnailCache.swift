@@ -4,8 +4,8 @@ import ImageIO
 
 enum JarvisThumbnailCache {
     private static let imageCache = JarvisThreadSafeImageCache(
-        countLimit: 384,
-        totalCostLimit: 96 * 1024 * 1024
+        countLimit: 192,
+        totalCostLimit: 48 * 1024 * 1024
     )
     private static let loadGate = JarvisThumbnailLoadGate(limit: 4)
 
@@ -51,7 +51,7 @@ enum JarvisThumbnailCache {
             return cached
         }
 
-        guard let source = CGImageSourceCreateWithURL(fileURL as CFURL, nil) else {
+        guard let source = CGImageSourceCreateWithURL(fileURL as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary) else {
             return nil
         }
 
@@ -68,6 +68,12 @@ enum JarvisThumbnailCache {
             return nil
         }
 
+        return store(cgImage, fileURL: fileURL, maxPixelSize: maxPixelSize, token: token)
+    }
+
+    /// Generated video frames and file thumbnails share a single decoded-byte budget.
+    static func store(_ cgImage: CGImage, fileURL: URL, maxPixelSize: Int, token: String) -> NSImage {
+        let key = cacheKey(for: fileURL, maxPixelSize: maxPixelSize, token: token)
         let image = NSImage(
             cgImage: cgImage,
             size: NSSize(width: cgImage.width, height: cgImage.height)

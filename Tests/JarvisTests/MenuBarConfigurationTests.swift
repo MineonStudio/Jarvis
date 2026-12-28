@@ -52,6 +52,20 @@ final class MenuBarConfigurationTests: XCTestCase {
         )
     }
 
+    func testMenuBarVectorRendersAnAlphaMaskAtStatusItemSize() throws {
+        let image = JarvisMenuBarController.makeMenuBarIcon()
+        let pixels = try XCTUnwrap(image.cgImage(forProposedRect: nil, context: nil, hints: nil))
+        let bitmap = NSBitmapImageRep(cgImage: pixels)
+        var filled = 0
+        for y in 0 ..< bitmap.pixelsHigh {
+            for x in 0 ..< bitmap.pixelsWide where (bitmap.colorAt(x: x, y: y)?.alphaComponent ?? 0) > 0.5 {
+                filled += 1
+            }
+        }
+        let coverage = Double(filled) / Double(pixels.width * pixels.height)
+        XCTAssertTrue((0.2 ... 0.8).contains(coverage))
+    }
+
     func testMenuBarUsesVectorMascotIconWithAccessibleTitle() {
         let image = JarvisMenuBarController.makeMenuBarIcon()
 

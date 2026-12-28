@@ -82,7 +82,6 @@ final class AppModel {
     let toolUsage = HomeToolUsageStore()
     var screenRecording = ScreenRecordingCoordinator()
     var clipboardItems: [ClipboardItem] = []
-    var latestScreenshotData: Data?
     var screenshotHistory: [ScreenshotHistoryItem] = []
     /// 图片 SHA-256 → OCR 文本。空字符串表示已经认过、图里没有文字。
     var imageTextByHash: [String: String] = [:]

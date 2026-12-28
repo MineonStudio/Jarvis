@@ -83,6 +83,7 @@ struct SettingsCardHeader: View {
 struct SettingsView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
     @Binding var selection: SettingsSection
     @State private var isClearPermissionsConfirmationPresented = false
 
@@ -119,7 +120,8 @@ struct SettingsView: View {
             settingsColumnDivider
         }
         .toolbar { JarvisToolbarPlaceholder(id: "settings.placeholder") }
-        .task {
+        .task(id: selection == .permissions && scenePhase == .active) {
+            guard selection == .permissions, scenePhase == .active else { return }
             while !Task.isCancelled {
                 app.refreshPermissionStatus()
                 do { try await Task.sleep(for: .seconds(1)) } catch { return }

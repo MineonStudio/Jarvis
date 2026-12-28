@@ -5,6 +5,11 @@ struct JarvisHomeView: View {
     let monitor: HomeSystemMonitor
     @Environment(AppModel.self) private var app
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.appearsActive) private var appearsActive
+
+    private var isActive: Bool {
+        scenePhase == .active && appearsActive
+    }
 
     var body: some View {
         GeometryReader { geometry in
@@ -29,8 +34,17 @@ struct JarvisHomeView: View {
         .onReceive(NotificationCenter.default.publisher(for: ProcessInfo.thermalStateDidChangeNotification)) { _ in
             monitor.refreshThermalStatus()
         }
-        .task(id: scenePhase) {
-            guard scenePhase == .active else { return }
+        .onChange(of: isActive, initial: true) { _, active in
+            if active {
+                pointerTracker.noteActivity()
+            }
+        }
+        .task(id: isActive && !pointerTracker.isIdle) {
+            guard isActive, !pointerTracker.isIdle else { return }
+            await pointerTracker.waitForIdle()
+        }
+        .task(id: isActive) {
+            guard isActive else { return }
             await monitor.run()
         }
     }
@@ -38,7 +52,7 @@ struct JarvisHomeView: View {
     private func dashboard(size: CGSize) -> some View {
         let bands = HomeDashboardLayout.bands(
             contentHeight: size.height - HomeDashboardLayout.topPadding - HomeDashboardLayout.bottomPadding,
-            showsThermalGuidance: monitor.snapshot.thermalStatus.guidance != nil
+            showsThermalGuidance: monitor.showsThermalGuidance
         )
         return VStack(spacing: HomeDashboardLayout.rowSpacing) {
             HomeDashboardHeader(pointerTracker: pointerTracker)
@@ -50,7 +64,10 @@ struct JarvisHomeView: View {
             HStack(spacing: 12) {
                 HomeSystemOverviewCard(monitor: monitor)
                 HomeCalendarCard()
-                HomeTipsCard(illustrationHeight: min(96, max(52, bands.overview - 174)))
+                HomeTipsCard(
+                    illustrationHeight: min(96, max(52, bands.overview - 174)),
+                    isActive: isActive, pointerTracker: pointerTracker
+                )
             }.frame(height: bands.overview)
             HomeQuickToolsCard().frame(height: bands.ranking)
         }
