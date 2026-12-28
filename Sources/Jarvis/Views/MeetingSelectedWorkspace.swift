@@ -1,4 +1,3 @@
-import Combine
 import SwiftUI
 
 /// Both content panels address the same player, so a source link never starts a
@@ -8,7 +7,6 @@ struct MeetingSelectedWorkspace: View {
     let record: MeetingRecord
     let search: String
     @State private var playback = MeetingPlayback()
-    private let timer = Timer.publish(every: 0.2, on: .main, in: .common).autoconnect()
 
     var body: some View {
         GeometryReader { geometry in
@@ -36,8 +34,10 @@ struct MeetingSelectedWorkspace: View {
         ) {
             playback.load(app.meetingAudioURL(for: record))
         }
-        .onReceive(timer) { _ in
-            if playback.isPlaying {
+        .task(id: playback.isPlaying) {
+            while playback.isPlaying {
+                do { try await Task.sleep(for: .milliseconds(200)) } catch { return }
+                guard !Task.isCancelled, playback.isPlaying else { return }
                 playback.refresh()
             }
         }

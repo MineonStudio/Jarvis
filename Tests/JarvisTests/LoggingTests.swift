@@ -235,16 +235,31 @@ final class LoggingTests: XCTestCase {
             isStoredCopy: true
         )
 
-        let audit = store.audit(items: [existing, missing, inlineText])
+        let video = ClipboardItem(
+            kind: .video,
+            filePath: directory.appendingPathComponent("item-missing.mov").path,
+            thumbnailPath: existingPath.path
+        )
+        let file = ClipboardItem(
+            kind: .file,
+            filePath: existingPath.path,
+            thumbnailPath: directory.appendingPathComponent("item-missing-thumb.png").path
+        )
+        let audit = store.audit(items: [existing, missing, inlineText, video, file])
 
-        XCTAssertEqual(audit.historyCount, 3)
-        XCTAssertEqual(audit.referenceCount, 3)
-        XCTAssertEqual(audit.missingReferenceCount, 2)
+        XCTAssertEqual(audit.cacheFileCount, 1)
+        XCTAssertEqual(audit.cacheBytes, 3)
+        XCTAssertEqual(audit.capacityBytes, store.currentMaximumBytes)
+        XCTAssertEqual(audit.historyCount, 5)
+        XCTAssertEqual(audit.referenceCount, 7)
+        XCTAssertEqual(audit.missingReferenceCount, 4)
         XCTAssertEqual(audit.missingByKind[ClipboardKind.image.rawValue], 1)
         XCTAssertEqual(audit.missingByKind[ClipboardKind.text.rawValue], 1)
         XCTAssertEqual(audit.missingByReferenceType["imagePath"], 1)
         XCTAssertEqual(audit.missingByReferenceType["textPath"], 1)
-        XCTAssertEqual(audit.unusableRecordCount, 1)
+        XCTAssertEqual(audit.missingByReferenceType["thumbnailPath"], 1)
+        XCTAssertEqual(audit.missingByReferenceType["filePath"], 1)
+        XCTAssertEqual(audit.unusableRecordCount, 2)
         XCTAssertTrue(FileManager.default.fileExists(atPath: existingPath.path))
         XCTAssertEqual(missing.imagePath, directory.appendingPathComponent("item-missing.png").path)
     }

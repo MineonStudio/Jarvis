@@ -93,17 +93,10 @@ struct ContentView: View {
     }
 
     private func updateHomePointer(_ phase: HoverPhase) {
-        guard loadedSection == .home else {
-            homePointerTracker.location = nil
-            return
-        }
-        if case let .active(location) = phase {
-            if homePointerTracker.location != location {
-                homePointerTracker.lastPointerMovement = Date()
-            }
-            homePointerTracker.location = location
-        } else {
-            homePointerTracker.location = nil
+        guard loadedSection == .home else { return }
+        switch phase {
+        case let .active(location): homePointerTracker.location = location
+        case .ended: homePointerTracker.location = nil
         }
     }
 
