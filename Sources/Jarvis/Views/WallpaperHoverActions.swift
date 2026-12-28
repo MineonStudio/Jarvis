@@ -53,7 +53,7 @@ struct WallpaperHoverActions: View {
         .buttonStyle(WallpaperHoverButtonStyle(iconOnly: iconOnly))
         .disabled(isSetting)
         .accessibilityLabel(setTitle)
-        .help("设置已连接显示器的桌面壁纸。锁屏及所有空间的行为由 macOS 系统设置管理。")
+        .help("将所有空间、显示器和锁屏时的屏幕保护程序设为同一张图片。右键可仅设置桌面。")
     }
 }
 

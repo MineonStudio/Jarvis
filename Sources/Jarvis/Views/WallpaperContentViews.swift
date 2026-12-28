@@ -572,9 +572,9 @@ struct WallpaperView: View {
         applyOnlineFilters()
     }
 
-    private func setWallpaper(_ item: WallpaperItem) {
+    private func setWallpaper(_ item: WallpaperItem, target: WallpaperSettingTarget) {
         Task {
-            let message = await model.downloadAndApply(item, target: .desktop)
+            let message = await model.downloadAndApply(item, target: target)
             app.showToast(message)
         }
     }
@@ -645,7 +645,7 @@ private struct WallpaperGrid: View {
     let isDownloading: (WallpaperItem) -> Bool
     let isPreviewLoading: (WallpaperItem) -> Bool
     let onDoubleClick: (WallpaperItem) -> Void
-    let onSet: (WallpaperItem) -> Void
+    let onSet: (WallpaperItem, WallpaperSettingTarget) -> Void
     let isApplied: (WallpaperItem) -> Bool
     let onToggleFavorite: (WallpaperItem) -> Void
     let showsDelete: Bool
@@ -684,7 +684,7 @@ private struct WallpaperGrid: View {
             hoverContent: {
                 WallpaperHoverActions(
                     isFavorite: item.isFavorite, isSetting: isDownloading(item), setTitle: setWallpaperTitle(item),
-                    onToggleFavorite: { onToggleFavorite(item) }, onSet: { onSet(item) }
+                    onToggleFavorite: { onToggleFavorite(item) }, onSet: { onSet(item, .both) }
                 )
             }
         )
@@ -696,7 +696,9 @@ private struct WallpaperGrid: View {
         .accessibilityAction(named: "查看原图") { onDoubleClick(item) }
         .contextMenu {
             Button("查看原图") { onDoubleClick(item) }
-            Button(setWallpaperTitle(item)) { onSet(item) }
+            Button(setWallpaperTitle(item)) { onSet(item, .both) }
+                .disabled(isDownloading(item))
+            Button("仅设置桌面壁纸") { onSet(item, .desktop) }
                 .disabled(isDownloading(item))
             Button(item.isFavorite ? "取消收藏" : "收藏") { onToggleFavorite(item) }
             if showsDelete {
@@ -707,10 +709,8 @@ private struct WallpaperGrid: View {
     }
 
     private func setWallpaperTitle(_ item: WallpaperItem) -> String {
-        if isDownloading(item) {
-            return "正在设置…"
-        }
-        return isApplied(item) ? "已设为桌面壁纸" : "设为桌面壁纸"
+        let action = isApplied(item) ? "已同步壁纸" : "同步桌面与锁屏"
+        return isDownloading(item) ? "正在设置…" : action
     }
 }
 
