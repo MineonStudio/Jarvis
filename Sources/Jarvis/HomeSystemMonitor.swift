@@ -33,7 +33,17 @@ struct HomeSystemSnapshot: Sendable {
 
 @Observable @MainActor
 final class HomeSystemMonitor {
-    var snapshot = HomeSystemSnapshot()
+    // Only a change in the warning row's visibility affects dashboard layout.
+    private(set) var showsThermalGuidance = false
+    private(set) var snapshot = HomeSystemSnapshot() {
+        didSet {
+            let showsGuidance = snapshot.thermalStatus.guidance != nil
+            if showsThermalGuidance != showsGuidance {
+                showsThermalGuidance = showsGuidance
+            }
+        }
+    }
+
     let deviceName = Host.current().localizedName ?? "我的 Mac"
     var macInfo = HomeMacSystemInfo.fallback
 

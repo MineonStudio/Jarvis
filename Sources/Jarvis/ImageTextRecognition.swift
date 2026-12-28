@@ -13,7 +13,7 @@ enum ImageTextRecognition {
 
     static func recognize(_ data: Data) async -> String? {
         await Task.detached(priority: .utility) {
-            recognizeSynchronously(data)
+            autoreleasepool { recognizeSynchronously(data) }
         }.value
     }
 
@@ -23,11 +23,10 @@ enum ImageTextRecognition {
         parts.reduce(into: "") { result, part in
             let trimmed = part.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !trimmed.isEmpty else { return }
-            if result.isEmpty {
-                result = trimmed
-            } else {
-                result = joinedPair(result, trimmed)
+            if !result.isEmpty, result.last?.isASCII == true || trimmed.first?.isASCII == true {
+                result.append(" ")
             }
+            result.append(trimmed)
         }
     }
 
@@ -66,13 +65,8 @@ enum ImageTextRecognition {
         }.map(\.text)
     }
 
-    private static func joinedPair(_ left: String, _ right: String) -> String {
-        let needsSpace = left.last?.isASCII == true || right.first?.isASCII == true
-        return needsSpace ? "\(left) \(right)" : left + right
-    }
-
     private static func thumbnail(from data: Data) -> CGImage? {
-        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        guard let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary) else { return nil }
         return CGImageSourceCreateThumbnailAtIndex(source, 0, [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceThumbnailMaxPixelSize: maxLongEdge,

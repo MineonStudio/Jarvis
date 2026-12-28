@@ -94,7 +94,11 @@ fi
 
 if [[ -d "$ROOT_DIR/Resources/HomeTips" ]]; then
   mkdir -p "$APP_DIR/Contents/Resources/HomeTips"
-  cp "$ROOT_DIR/Resources/HomeTips/"*.png "$APP_DIR/Contents/Resources/HomeTips/"
+  # The 3:2 illustrations are at most 96 pt high. Ship a 3x copy, leaving
+  # source artwork intact and avoiding full-resolution PNG decodes at runtime.
+  for tip in "$ROOT_DIR/Resources/HomeTips/"*.png; do
+    /usr/bin/sips --resampleHeightWidthMax 432 "$tip" --out "$APP_DIR/Contents/Resources/HomeTips/${tip:t}" >/dev/null
+  done
 fi
 
 # Keep production builds compatible with the installed app. Development

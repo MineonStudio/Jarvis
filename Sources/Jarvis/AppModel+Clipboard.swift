@@ -75,15 +75,14 @@ extension AppModel {
         guard !candidates.isEmpty else { return }
 
         // 用量只统计一次：原来每条都调 admitSharedCacheBytes，每次都要扫三个目录。
-        let clipboardUsage = clipboardCacheStore.usage()
-        let baseUsedBytes = clipboardUsage.usedBytes
-            + screenshotHistoryStore.storedUsage().bytes
-            + screenshotCacheStore.storedBytes()
-        let capacityBytes = clipboardUsage.capacityBytes
         let cacheStore = clipboardCacheStore
+        let historyStore = screenshotHistoryStore
+        let latestStore = screenshotCacheStore
 
         Task.detached(priority: .utility) {
-            var usedBytes = baseUsedBytes
+            let clipboardUsage = cacheStore.usage()
+            var usedBytes = clipboardUsage.usedBytes + historyStore.storedUsage().bytes
+                + latestStore.storedBytes()
             var succeeded: [(index: Int, id: UUID, path: String, snippet: String)] = []
             var failed: [UUID] = []
             for candidate in candidates {
@@ -91,7 +90,7 @@ extension AppModel {
                 let incoming = Int64(data.count)
                 guard SharedCacheAdmission.allows(
                     usedBytes: usedBytes,
-                    capacityBytes: capacityBytes,
+                    capacityBytes: clipboardUsage.capacityBytes,
                     incomingBytes: incoming
                 ) else {
                     break // 容量满了，后面的也不用试；不打标，下次启动容量可能已释放
@@ -133,6 +132,7 @@ extension AppModel {
                     Self.markTextMigrationFailed(id: id)
                 }
                 guard !succeeded.isEmpty else { return }
+                refreshClipboardCacheUsage()
                 JarvisLog.info(
                     category: .clipboard,
                     event: "cache.textMigration.complete",
@@ -503,8 +503,8 @@ extension AppModel {
             if removedScreenshotCount > 0 {
                 screenshotHistory = screenshotHistoryStore.load()
             }
-            if screenshotCacheStore.removeIfModified(before: olderThan) {
-                latestScreenshotData = nil
+            let removedLatest = screenshotCacheStore.removeIfModified(before: olderThan)
+            if removedLatest {
                 removedScreenshotCount += 1
             }
         }

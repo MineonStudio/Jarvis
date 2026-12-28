@@ -2,17 +2,6 @@ import AppKit
 import SwiftUI
 
 struct ClipboardItemPreview: View {
-    private static let videoThumbnailCache: NSCache<NSString, NSImage> = {
-        let cache = NSCache<NSString, NSImage>()
-        cache.countLimit = 128
-        cache.totalCostLimit = 32 * 1024 * 1024
-        return cache
-    }()
-
-    static func purgeVideoThumbnailCache() {
-        videoThumbnailCache.removeAllObjects()
-    }
-
     let item: ClipboardItem
     var maxPixelSize: Int = HistoryGridZoomLevel.regular.thumbnailPixelSize
     @State private var image: NSImage?
@@ -87,8 +76,9 @@ struct ClipboardItemPreview: View {
                     return
                 }
 
-                let cacheKey = "\(item.thumbnailPath ?? videoPath)|\(maxPixelSize)" as NSString
-                if let cached = Self.videoThumbnailCache.object(forKey: cacheKey) {
+                let videoURL = URL(fileURLWithPath: videoPath)
+                let token = "video-\(item.id)"
+                if let cached = JarvisThumbnailCache.cached(fileURL: videoURL, maxPixelSize: maxPixelSize, token: token) {
                     videoThumbnail = cached
                     JarvisLog.debug(
                         category: .clipboard,
@@ -107,17 +97,13 @@ struct ClipboardItemPreview: View {
                    )
                 {
                     guard !Task.isCancelled else { return }
-                    Self.videoThumbnailCache.setObject(
-                        thumbnail,
-                        forKey: cacheKey,
-                        cost: max(1, Int(thumbnail.size.width * thumbnail.size.height))
-                    )
                     videoThumbnail = thumbnail
                     return
                 }
 
+                guard !Task.isCancelled else { return }
                 let generated = await ClipboardVideoThumbnailGenerator.makeCGImage(
-                    for: URL(fileURLWithPath: videoPath),
+                    for: videoURL,
                     maxPixelSize: maxPixelSize
                 )
                 guard !Task.isCancelled else { return }
@@ -134,16 +120,9 @@ struct ClipboardItemPreview: View {
                     )
                     return
                 }
-                let thumbnail = NSImage(
-                    cgImage: generated,
-                    size: NSSize(width: generated.width, height: generated.height)
+                videoThumbnail = JarvisThumbnailCache.store(
+                    generated, fileURL: videoURL, maxPixelSize: maxPixelSize, token: token
                 )
-                Self.videoThumbnailCache.setObject(
-                    thumbnail,
-                    forKey: cacheKey,
-                    cost: max(1, generated.width * generated.height)
-                )
-                videoThumbnail = thumbnail
             case .file, .text:
                 break
             }
