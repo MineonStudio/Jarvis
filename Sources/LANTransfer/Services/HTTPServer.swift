@@ -4,7 +4,10 @@ import UniformTypeIdentifiers
 
 final class HTTPServer: @unchecked Sendable {
     let ip: String
-    let token: String
+    var endpoint = TransferEndpoint()
+    var codeStore: TransferCodeStore?
+    var attempts: PairingAttempts
+    fileprivate let historyScope = UUID().uuidString
     let sharedDirectory: URL
     let receivedDirectory: URL
     let maxBytes: Int64
@@ -27,6 +30,7 @@ final class HTTPServer: @unchecked Sendable {
     private var nextDeviceColorIndex = 0
     private var transferRecords: [UUID: Transfer] = [:]
     private var transferOrder: [UUID] = []
+    fileprivate var uploadSessions: [UUID: String] = [:]
     private struct DownloadProgress {
         let name: String
         let total: Int64
@@ -42,12 +46,18 @@ final class HTTPServer: @unchecked Sendable {
     private var stopped = false
 
     init(ip: String, token: String, sharedDirectory: URL, receivedDirectory: URL, maxBytes: Int64) {
-        self.ip = ip; self.token = token; self.sharedDirectory = sharedDirectory
+        self.ip = ip; attempts = PairingAttempts(code: token); self.sharedDirectory = sharedDirectory
         self.receivedDirectory = receivedDirectory; self.maxBytes = maxBytes
     }
 
-    func start() {
-        queue.async { self.listen(port: 53317) }
+    func start(fixedPort: UInt16? = nil) {
+        queue.async {
+            if let fixedPort, TransferEndpoint.ports.contains(fixedPort) {
+                self.listen(ports: [fixedPort], retries: 10)
+            } else {
+                self.listen(ports: self.endpoint.candidates[...])
+            }
+        }
     }
 
     func stop() {
@@ -89,6 +99,15 @@ final class HTTPServer: @unchecked Sendable {
 
     func transferRecord(_ id: UUID) -> Transfer? {
         transferRecords[id]
+    }
+
+    /// Uploads belong to one browser session. Mac sends target the selected device IP.
+    fileprivate func canAccess(_ id: UUID, session: String, ip: String) -> Bool {
+        if let owner = uploadSessions[id] {
+            return owner == session
+        }
+        guard let target = transferRecords[id]?.targetDeviceIP else { return true }
+        return target == ip
     }
 
     private var hasCurrentTask: Bool {
@@ -176,32 +195,16 @@ final class HTTPServer: @unchecked Sendable {
         }
     }
 
-    fileprivate func offerUploadText(_ text: String) -> Transfer? {
+    fileprivate func receiveText(_ text: String) -> Transfer? {
         let size = Int64(text.utf8.count)
         guard !hasCurrentTask, size > 0, size <= 200_000 else { return nil }
         var task = Transfer(id: UUID(), name: "文本消息", direction: .upload, total: size)
-        task.status = .pending
-        task.detail = "等待 Mac 接收"
         task.textContent = text
+        task.done = size
+        task.status = .completed
+        task.detail = "已接收"
         emit(task)
-        let taskID = task.id
-        queue.asyncAfter(deadline: .now() + 300) { [weak self] in
-            guard let self, var current = self.transferRecords[taskID], current.status == .pending else { return }
-            current.status = .failed
-            current.detail = "接收等待超时"
-            self.emit(current)
-        }
         return task
-    }
-
-    func finishText(_ id: UUID, direction: TransferDirection) {
-        queue.async {
-            guard var task = self.transferRecords[id], task.isText, task.direction == direction, task.isInProgress else { return }
-            task.done = task.total
-            task.status = .completed
-            task.detail = "已接收"
-            self.emit(task)
-        }
     }
 
     func currentDownloadOffer(for deviceIP: String) -> Transfer? {
@@ -230,38 +233,18 @@ final class HTTPServer: @unchecked Sendable {
             return .rejected(code, message)
         }
         var task = Transfer(id: UUID(), name: name, direction: .upload, total: size)
-        task.status = .pending
-        task.detail = "等待 Mac 接收"
-        if case let .batch(request, accepted) = queued {
+        uploadSessions[task.id] = sessionID
+        task.status = .accepted
+        task.detail = "等待设备发送"
+        if case let .batch(request) = queued {
             task.batchID = request.id
             task.batchIndex = request.index
             task.batchCount = request.count
             task.batchFileNames = request.names
-            if accepted {
-                task.status = .accepted
-                task.detail = "等待设备发送"
-            }
         }
         emit(task)
-        armUploadTimeout(
-            id: task.id,
-            status: task.status,
-            detail: task.status == .accepted ? "设备未发送文件" : "接收等待超时"
-        )
+        armUploadTimeout(id: task.id)
         return .ready(task)
-    }
-
-    func acceptUpload(_ id: UUID) {
-        queue.async { [self] in
-            guard var task = self.transferRecords[id], task.direction == .upload, task.status == .pending else { return }
-            task.status = .accepted
-            task.detail = "等待设备发送"
-            if let batchID = task.batchID {
-                self.uploadBatches[batchID]?.accepted = true
-            }
-            self.emit(task)
-            self.armUploadTimeout(id: id, status: .accepted, detail: "设备未发送文件")
-        }
     }
 
     fileprivate func acceptedUpload(id: UUID, name: String, size: Int64) -> Transfer? {
@@ -276,27 +259,32 @@ final class HTTPServer: @unchecked Sendable {
         task.detail = "发送文件已不存在"
         emit(task)
     }
+}
 
-    private func listen(port: UInt16) {
+extension HTTPServer {
+    private func listen(ports: ArraySlice<UInt16>, retries: Int = 0) {
         guard !stopped else { return }
-        guard port <= 53327, let nwPort = NWEndpoint.Port(rawValue: port) else {
+        guard let port = ports.first, let nwPort = NWEndpoint.Port(rawValue: port) else {
             onFailure?("端口 53317–53327 均不可用。")
             return
         }
-        let parameters = NWParameters.tcp
+        let parameters = endpoint.parameters()
         parameters.requiredLocalEndpoint = .hostPort(host: NWEndpoint.Host(ip), port: nwPort)
-        parameters.allowLocalEndpointReuse = false
+        parameters.allowLocalEndpointReuse = true
         do {
             let listener = try NWListener(using: parameters)
             self.listener = listener
-            listener.service = NWListener.Service(name: "文件传输", type: "_http._tcp")
+            listener.service = NWListener.Service(name: "文件传输", type: endpoint.tls == nil ? "_http._tcp" : "_https._tcp")
             listener.stateUpdateHandler = { [weak self, weak listener] state in
-                guard let self, self.listener === listener, !self.stopped else { return }
+                guard let self, let listener, self.listener === listener, !self.stopped else { return }
                 switch state {
-                case .ready: self.onReady?(port)
-                case .failed:
-                    listener?.cancel(); self.listener = nil
-                    self.listen(port: port + 1)
+                case .ready:
+                    self.endpoint.preferredPort = port
+                    self.onReady?(port)
+                case let .failed(error):
+                    listener.cancel()
+                    self.listener = nil
+                    self.listenFailed(error, ports: ports, retries: retries)
                 default: break
                 }
             }
@@ -307,7 +295,27 @@ final class HTTPServer: @unchecked Sendable {
                 client.start()
             }
             listener.start(queue: queue)
-        } catch { listen(port: port + 1) }
+        } catch {
+            listenFailed(error, ports: ports, retries: retries)
+        }
+    }
+
+    private func listenFailed(_ error: Error, ports: ArraySlice<UInt16>, retries: Int) {
+        guard let port = ports.first else { return }
+        guard let networkError = error as? NWError, networkError == .posix(.EADDRINUSE) else {
+            onFailure?("无法启动共享：\(error.localizedDescription)")
+            return
+        }
+        // NWListener.cancel() releases its socket asynchronously. Never migrate an existing bookmark.
+        if retries > 0 {
+            queue.asyncAfter(deadline: .now() + .milliseconds(150)) { [weak self] in
+                self?.listen(ports: ports, retries: retries - 1)
+            }
+        } else if ports.count > 1 {
+            listen(ports: ports.dropFirst())
+        } else {
+            onFailure?("端口 \(port) 正在使用中，请关闭占用该端口的服务后重新启动共享。")
+        }
     }
 
     fileprivate func finished(_ id: UUID) {
@@ -322,6 +330,7 @@ final class HTTPServer: @unchecked Sendable {
         if transferOrder.count > 100 {
             for id in transferOrder.dropFirst(100) {
                 transferRecords.removeValue(forKey: id)
+                uploadSessions.removeValue(forKey: id)
                 downloads.removeValue(forKey: id)
             }
             transferOrder = Array(transferOrder.prefix(100))
@@ -436,24 +445,20 @@ final class HTTPServer: @unchecked Sendable {
         return total
     }
 
-    fileprivate func session(for headers: [String: String], clientIP: String) -> String? {
+    func updateConnectionCode(_ code: String, codeStore: TransferCodeStore? = nil) {
+        queue.async {
+            self.attempts.code = code
+            self.codeStore = codeStore
+        }
+    }
+
+    func session(for headers: [String: String], clientIP: String) -> String? {
         let now = Date()
-        let oldCount = sessions.count
-        sessions = sessions.filter { now.timeIntervalSince($0.value.lastSeen) < 1800 }
-        if sessions.count != oldCount {
-            publishDevices()
-        }
-        guard let cookie = headers["cookie"]?.split(separator: ";").map({ $0.trimmingCharacters(in: .whitespaces) }).first(where: { $0.hasPrefix("lan_session=") }) else { return nil }
-        let key = String(cookie.dropFirst("lan_session=".count))
-        guard var session = sessions[key] else { return nil }
+        removeExpiredSessions(now: now)
+        guard let key = endpoint.sessionID(in: headers) else { return nil }
+        guard var session = sessions[key], session.ipAddress == clientIP else { return nil }
         session.lastSeen = now
-        if clientIP != "未知 IP", session.ipAddress != clientIP {
-            session.ipAddress = clientIP
-            sessions[key] = session
-            publishDevices()
-        } else {
-            sessions[key] = session
-        }
+        sessions[key] = session
         return key
     }
 
@@ -462,17 +467,23 @@ final class HTTPServer: @unchecked Sendable {
     }
 
     func reapSessions() {
-        queue.async {
-            let now = Date()
-            let oldCount = self.sessions.count
-            self.sessions = self.sessions.filter { now.timeIntervalSince($0.value.lastSeen) < 1800 }
-            if self.sessions.count != oldCount {
-                self.publishDevices()
-            }
+        queue.async { self.removeExpiredSessions(now: Date()) }
+    }
+
+    private func removeExpiredSessions(now: Date) {
+        let oldCount = sessions.count
+        sessions = sessions.filter { now.timeIntervalSince($0.value.lastSeen) < 1800 }
+        if sessions.count != oldCount {
+            publishDevices()
         }
     }
 
-    fileprivate func newSession(clientIP: String) -> String {
+    func endSession(_ id: String) {
+        sessions.removeValue(forKey: id)
+        publishDevices()
+    }
+
+    func newSession(clientIP: String) -> String {
         let id = UUID().uuidString.replacingOccurrences(of: "-", with: "") + UUID().uuidString.replacingOccurrences(of: "-", with: "")
         let now = Date()
         let hue = (Double(nextDeviceColorIndex) * 0.61803398875).truncatingRemainder(dividingBy: 1)
@@ -508,16 +519,15 @@ final class HTTPServer: @unchecked Sendable {
             guard open.sessionID == sessionID, open.count == count, open.nextIndex == index else {
                 return .rejected(409, "多文件任务不连续")
             }
-            let accepted = open.accepted
             let names = open.names
             open.nextIndex += 1
             uploadBatches[id] = open.nextIndex > open.count ? nil : open
-            return .batch(UploadBatchRequest(id: id, index: index, count: count, names: names), accepted: accepted)
+            return .batch(UploadBatchRequest(id: id, index: index, count: count, names: names))
         }
         guard index == 1 else { return .rejected(409, "多文件任务不连续") }
         let names = batchFileNames(from: query["names"], count: count)
-        uploadBatches[id] = OpenUploadBatch(sessionID: sessionID, count: count, nextIndex: 2, accepted: false, names: names)
-        return .batch(UploadBatchRequest(id: id, index: index, count: count, names: names), accepted: false)
+        uploadBatches[id] = OpenUploadBatch(sessionID: sessionID, count: count, nextIndex: 2, names: names)
+        return .batch(UploadBatchRequest(id: id, index: index, count: count, names: names))
     }
 
     private func batchFileNames(from raw: String?, count: Int) -> [String]? {
@@ -534,12 +544,12 @@ final class HTTPServer: @unchecked Sendable {
             && name.unicodeScalars.allSatisfy { $0.value >= 32 && $0.value != 127 }
     }
 
-    private func armUploadTimeout(id: UUID, status: TransferStatus, detail: String) {
+    private func armUploadTimeout(id: UUID) {
         queue.asyncAfter(deadline: .now() + 300) { [weak self] in
-            guard let self, var current = self.transferRecords[id], current.status == status else { return }
+            guard let self, var current = self.transferRecords[id], current.status == .accepted else { return }
             current.status = .failed
-            current.detail = detail
-            if status == .pending, let batchID = current.batchID {
+            current.detail = "设备未发送文件"
+            if let batchID = current.batchID {
                 self.uploadBatches.removeValue(forKey: batchID)
             }
             self.emit(current)
@@ -563,13 +573,12 @@ private struct OpenUploadBatch {
     var sessionID: String
     var count: Int
     var nextIndex: Int
-    var accepted: Bool
     var names: [String]?
 }
 
 private enum QueuedUpload {
     case single
-    case batch(UploadBatchRequest, accepted: Bool)
+    case batch(UploadBatchRequest)
     case rejected(Int, String)
 }
 
@@ -720,13 +729,10 @@ final class HTTPConnection: @unchecked Sendable {
             },
             uniquingKeysWith: { first, _ in first }
         )
-        if serveRootPageIfRequested(request, query: query) {
-            return
-        }
-
-        let session = server.session(for: request.headers, clientIP: clientIPAddress)
-        guard isAuthorized(request, query: query, hasSession: session != nil) else {
-            respond(401, "会话已过期，请重新扫描二维码")
+        guard server.endpoint.accepts(request.headers, ip: server.ip) else { respond(403, "地址或来源不匹配"); return }
+        guard !serveEntry(request) else { return }
+        guard let session = server.session(for: request.headers, clientIP: clientIPAddress) else {
+            respond(401, "连接已过期，请重新输入连接码")
             return
         }
         routeRequest(request, query: query, body: body, session: session)
@@ -765,48 +771,40 @@ final class HTTPConnection: @unchecked Sendable {
         return RequestHead(method: String(first[0]), components: components, headers: headers)
     }
 
-    private func serveRootPageIfRequested(_ request: RequestHead, query: [String: String]) -> Bool {
-        guard request.method == "GET", request.components.path == "/" else { return false }
-        guard query["t"] == server.token else {
-            respond(403, "链接缺少有效访问令牌")
+    /// A bookmark or installed app opens the same root before and after pairing.
+    private func serveEntry(_ request: RequestHead) -> Bool {
+        let path = request.components.path
+        if request.method == "POST", path == "/api/pair" {
+            let result = server.pair(headers: request.headers, client: clientIPAddress)
+            sendHeaders(result.status, extra: result.headers, length: 0) { [weak self] in self?.finishOutput() }
             return true
         }
-        let session = server.session(for: request.headers, clientIP: clientIPAddress)
-            ?? server.newSession(clientIP: clientIPAddress)
-        let safeIP = server.ipAddress(for: session)
-            .replacingOccurrences(of: "&", with: "&amp;")
-            .replacingOccurrences(of: "<", with: "&lt;")
-            .replacingOccurrences(of: ">", with: "&gt;")
-        let html = WebPage.html.replacingOccurrences(of: "{{DEVICE_IP}}", with: safeIP).data(using: .utf8)!
-        sendHeaders(
-            200,
-            extra: [
-                "Content-Type: text/html; charset=utf-8",
-                "Set-Cookie: lan_session=\(session); HttpOnly; SameSite=Strict; Path=/",
-                "Cache-Control: no-store"
-            ],
-            length: Int64(html.count)
-        ) { [weak self] in self?.send(html) }
+        guard request.method == "GET" || request.method == "HEAD" else { return false }
+        let resource = TransferWebApp.resource(path: path, ip: clientIPAddress, scope: server.historyScope, canRemember: server.codeStore != nil) {
+            server.session(for: request.headers, clientIP: clientIPAddress) != nil
+        }
+        guard let resource else { return false }
+        let head = request.method == "HEAD"
+        sendHeaders(200, extra: resource.headers, length: Int64(resource.data.count)) { [weak self] in
+            head ? self?.finishOutput() : self?.send(resource.data)
+        }
         return true
-    }
-
-    private func isAuthorized(_ request: RequestHead, query: [String: String], hasSession: Bool) -> Bool {
-        let isFileDownload = (request.method == "GET" || request.method == "HEAD")
-            && request.components.path == "/api/file" && query["t"] == server.token
-        return hasSession || isFileDownload
     }
 
     private func routeRequest(
         _ request: RequestHead,
         query: [String: String],
         body: Data,
-        session: String?
+        session: String
     ) {
         let method = request.method
         let headers = request.headers
+        if let id = query["id"].flatMap(UUID.init(uuidString:)), !server.canAccess(id, session: session, ip: clientIPAddress) {
+            respond(404, "任务不存在")
+            return
+        }
         switch (method, request.components.path) {
         case ("GET", "/api/offer"):
-            guard let session else { respond(401, "会话已过期，请重新扫描二维码"); return }
             downloadOffer(for: session)
         case ("POST", "/api/offer-text"):
             guard headers["transfer-encoding"] == nil, let length = headers["content-length"].flatMap(Int.init),
@@ -819,8 +817,11 @@ final class HTTPConnection: @unchecked Sendable {
             }
         case ("POST", "/api/accept-text"):
             guard let value = query["id"], let id = UUID(uuidString: value),
-                  let task = server.transferRecord(id), task.isText, task.direction == .download, task.isInProgress else { respond(404, "文本任务不存在"); return }
-            server.finishText(id, direction: .download)
+                  var task = server.transferRecord(id), task.isText, task.direction == .download, task.isInProgress else { respond(404, "文本任务不存在"); return }
+            task.done = task.total
+            task.status = .completed
+            task.detail = "已接收"
+            server.emit(task)
             respond(200, "已接收")
         case ("POST", "/api/offer-upload"):
             respondToUploadOffer(query: query, session: session)
@@ -831,14 +832,10 @@ final class HTTPConnection: @unchecked Sendable {
             guard let value = query["id"], let id = UUID(uuidString: value) else { respond(400, "无效任务"); return }
             guard server.cancelTransfer(id) else { respond(404, "任务不存在"); return }
             respond(200, "已取消")
+        case ("GET", "/api/thumbnail"):
+            thumbnail(query["id"], session: session)
         case ("GET", "/api/file"), ("HEAD", "/api/file"):
-            guard let value = query["id"], let id = UUID(uuidString: value) else { respond(400, "无效任务"); return }
-            download(
-                taskID: id,
-                range: headers["range"],
-                headOnly: method == "HEAD",
-                inline: query["inline"] == "1"
-            )
+            serveFile(query, range: headers["range"], headOnly: method == "HEAD")
         case ("PUT", "/api/upload"):
             guard let name = query["name"], let value = query["id"], let taskID = UUID(uuidString: value)
             else { respond(400, "无效任务"); return }
@@ -853,8 +850,7 @@ final class HTTPConnection: @unchecked Sendable {
         !name.isEmpty && name != "." && name != ".." && name == (name as NSString).lastPathComponent && !name.contains("\\") && !name.hasPrefix(".") && name.unicodeScalars.allSatisfy { $0.value >= 32 && $0.value != 127 }
     }
 
-    private func respondToUploadOffer(query: [String: String], session: String?) {
-        guard let session else { respond(401, "会话已过期，请重新扫描二维码"); return }
+    private func respondToUploadOffer(query: [String: String], session: String) {
         guard let name = query["name"], validName(name), let size = query["size"].flatMap(Int64.init),
               size >= 0, size <= server.maxBytes else { respond(400, "无效文件"); return }
         switch server.offerUpload(name: name, size: size, query: query, sessionID: session) {
@@ -869,14 +865,14 @@ final class HTTPConnection: @unchecked Sendable {
     private func handleTextOffer(_ body: Data) {
         guard let payload = try? JSONSerialization.jsonObject(with: body) as? [String: String],
               let text = payload["text"], !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              let task = server.offerUploadText(text) else { respond(400, "文本无效或当前有传输任务"); return }
+              let task = server.receiveText(text) else { respond(400, "文本无效或当前有传输任务"); return }
         let data = (try? JSONSerialization.data(withJSONObject: ["id": task.id.uuidString])) ?? Data("{}".utf8)
         sendHeaders(201, extra: ["Content-Type: application/json; charset=utf-8"], length: Int64(data.count)) { [weak self] in self?.send(data) }
     }
 
     private func downloadOffer(for sessionID: String) {
         guard let task = server.currentDownloadOffer(for: server.ipAddress(for: sessionID)) else {
-            sendHeaders(204, extra: ["Cache-Control: no-store"], length: 0) { [weak self] in self?.finishOutput() }
+            sendHeaders(204, extra: ["Cache-Control: no-store", "X-Jarvis-Accent: " + TransferAccent.value], length: 0) { [weak self] in self?.finishOutput() }
             return
         }
         var payload: [String: Any] = [
@@ -896,7 +892,25 @@ final class HTTPConnection: @unchecked Sendable {
             }
         }
         let data = (try? JSONSerialization.data(withJSONObject: payload)) ?? Data("{}".utf8)
-        sendHeaders(200, extra: ["Content-Type: application/json; charset=utf-8", "Cache-Control: no-store"], length: Int64(data.count)) { [weak self] in self?.send(data) }
+        sendHeaders(200, extra: ["Content-Type: application/json; charset=utf-8", "Cache-Control: no-store", "X-Jarvis-Accent: " + TransferAccent.value], length: Int64(data.count)) { [weak self] in self?.send(data) }
+    }
+}
+
+extension HTTPConnection {
+    private func serveFile(_ query: [String: String], range: String?, headOnly: Bool) {
+        guard let id = query["id"].flatMap(UUID.init(uuidString:)) else { respond(400, "无效任务"); return }
+        download(taskID: id, range: range, headOnly: headOnly, inline: query["inline"] == "1")
+    }
+
+    private func thumbnail(_ value: String?, session: String) {
+        guard let id = value.flatMap(UUID.init(uuidString:)), let task = server.transferRecord(id),
+              task.direction == .download || server.uploadSessions[id] == session
+        else { respond(404, "任务不存在"); return }
+        TransferPreview.render(task, on: server.queue) { [weak self] data in
+            guard let self, !self.closed else { return }
+            guard let data else { self.respond(410, "预览不可用"); return }
+            self.sendHeaders(200, extra: ["Content-Type: image/png", "Cache-Control: no-store"], length: Int64(data.count)) { [weak self] in self?.send(data) }
+        }
     }
 
     private func transferStatus(_ id: UUID) {
@@ -979,15 +993,15 @@ final class HTTPConnection: @unchecked Sendable {
               task.status != .cancelled, task.status != .failed,
               let url = task.resourceURL else { respond(404, "任务不存在"); return }
         let name = task.name
-        guard let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]), values.isRegularFile == true, values.isSymbolicLink != true,
-              let size = values.fileSize, let handle = try? FileHandle(forReadingFrom: url)
+        guard task.availableFile != nil,
+              let handle = try? FileHandle(forReadingFrom: url)
         else {
             server.failMissingResource(taskID)
             respond(410, "发送文件已不存在")
             return
         }
-        guard Int64(size) == task.total else { try? handle.close(); server.failMissingResource(taskID); respond(410, "发送文件已改变"); return }
-        let total = Int64(size)
+        guard let size = try? handle.seekToEnd(), size == task.total else { try? handle.close(); server.failMissingResource(taskID); respond(410, "发送文件已改变"); return }
+        let total = task.total
         var start: Int64 = 0, end: Int64 = max(0, total - 1), status = 200
         if let range {
             guard range.hasPrefix("bytes="), !range.contains(",") else { try? handle.close(); respond(416, "无效 Range"); return }
@@ -1016,6 +1030,7 @@ final class HTTPConnection: @unchecked Sendable {
             "Content-Type: \(mime)",
             "Content-Disposition: \(disposition)",
             "Accept-Ranges: bytes",
+            "Content-Security-Policy: sandbox",
             "Cache-Control: no-store"
         ]
         if status == 206 {
@@ -1107,7 +1122,7 @@ final class HTTPConnection: @unchecked Sendable {
     }
 
     private func sendHeaders(_ status: Int, extra: [String], length: Int64, then action: @escaping @Sendable () -> Void) {
-        let reason: [Int: String] = [200: "OK", 201: "Created", 204: "No Content", 400: "Bad Request", 401: "Unauthorized", 403: "Forbidden", 404: "Not Found", 409: "Conflict", 410: "Gone", 411: "Length Required", 413: "Payload Too Large", 416: "Range Not Satisfiable", 431: "Request Header Fields Too Large", 500: "Internal Server Error", 507: "Insufficient Storage"]
+        let reason: [Int: String] = [200: "OK", 201: "Created", 204: "No Content", 400: "Bad Request", 401: "Unauthorized", 403: "Forbidden", 404: "Not Found", 409: "Conflict", 410: "Gone", 411: "Length Required", 413: "Payload Too Large", 416: "Range Not Satisfiable", 429: "Too Many Requests", 431: "Request Header Fields Too Large", 500: "Internal Server Error", 507: "Insufficient Storage"]
         let lines = ["HTTP/1.1 \(status) \(reason[status] ?? "Error")", "Content-Length: \(length)", "Connection: close", "X-Content-Type-Options: nosniff"] + extra
         connection.send(content: Data((lines.joined(separator: "\r\n") + "\r\n\r\n").utf8), completion: .contentProcessed { [weak self] error in
             if let error {
@@ -1172,19 +1187,4 @@ final class HTTPConnection: @unchecked Sendable {
         }
         connection.cancel(); server.finished(id)
     }
-}
-
-private func transferContentDisposition(name: String, inline: Bool) -> String {
-    let allowed = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!#$&+-.^_|~")
-    let encoded = name.addingPercentEncoding(withAllowedCharacters: allowed) ?? "file"
-    let ext = (name as NSString).pathExtension
-    let reserved = CharacterSet(charactersIn: "\"\\")
-    let printableASCII: (Unicode.Scalar) -> Bool = { value in
-        value.value > 31 && value.value < 127 && !reserved.contains(value)
-    }
-    let asciiSafe = name.unicodeScalars.allSatisfy(printableASCII)
-    let asciiExtension = ext.unicodeScalars.allSatisfy(printableASCII) ? ext : ""
-    let asciiName = asciiSafe ? name : (asciiExtension.isEmpty ? "file" : "file.\(asciiExtension)")
-    let kind = inline ? "inline" : "attachment"
-    return "\(kind); filename=\"\(asciiName)\"; filename*=UTF-8''\(encoded)"
 }

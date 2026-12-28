@@ -8,10 +8,11 @@ import Foundation
 
     @Published public private(set) var running = false
     @Published public private(set) var address = ""
+    @Published public private(set) var connectionCode = ""
+    @Published private(set) var directAddress = ""
+    @Published private(set) var usesTemporaryCode = false
     @Published var errorMessage = ""
     @Published public private(set) var transfers: [Transfer] = []
-    @Published public private(set) var incomingOffer: Transfer?
-    @Published var pairedDevices = 0
     @Published public private(set) var connectedDevices: [LANConnectedDevice] = []
     @Published public var selectedDeviceIP: String?
     @Published var startedAt: Date?
@@ -24,11 +25,14 @@ import Foundation
 
     private var server: HTTPServer?
     private var addressTimer: Timer?
-    private var lastIP: String?
+    private var network: NetworkAddress?
+    private var localDomain: TransferLocalDomain?
+    @Published private(set) var domainIssue: String?
     private var deletedIDs: Set<UUID> = []
     private var outboundQueue: OutboundFileQueue?
     private var isOfferingOutbound = false
     private let importer = SharedFileImporter()
+    let codeStore: TransferCodeStore
     private let historyURL: URL
     public var canStartTask: Bool {
         running && selectedDeviceIP != nil && !isImporting && !isSendingBatch
@@ -41,6 +45,7 @@ import Foundation
 
     init(rootDirectory: URL? = nil, fileManager: FileManager = .default) {
         let root = rootDirectory ?? LANTransferDirectories.root(fileManager: fileManager)
+        codeStore = TransferCodeStore(root: root)
         historyURL = root.appendingPathComponent("transfers.json")
         sharedDirectory = root.appendingPathComponent("共享", isDirectory: true)
         receivedDirectory = root.appendingPathComponent("接收", isDirectory: true)
@@ -62,21 +67,58 @@ import Foundation
         adoptExistingFiles(fileManager: fileManager)
     }
 
+    private static let codeReadError = "无法读取或保存连接码，请重新设置或检查目录权限。"
+
+    var needsCodeRepair: Bool {
+        errorMessage == Self.codeReadError
+    }
+
+    func saveConnectionCode(_ code: String?) throws {
+        if let code, running, !usesTemporaryCode, code == connectionCode {
+            return
+        }
+        try codeStore.save(code)
+        let current = code ?? FileTransferAccessToken.generate()
+        usesTemporaryCode = code == nil
+        server?.updateConnectionCode(current, codeStore: usesTemporaryCode ? nil : codeStore)
+        connectionCode = current
+        if needsCodeRepair {
+            errorMessage = ""
+        }
+    }
+
     public func start() {
         guard !running, server == nil else { return }
         guard FileManager.default.fileExists(atPath: sharedDirectory.path),
               FileManager.default.fileExists(atPath: receivedDirectory.path)
         else { errorMessage = "文件传输目录不可用。"; return }
-        guard let ip = NetworkAddress.localIPv4() else { errorMessage = "找不到局域网 IPv4 地址。请先连接 Wi-Fi 或手机热点。"; return }
+        guard let network = NetworkAddress.current() else { errorMessage = "找不到局域网 IPv4 地址。请先连接 Wi-Fi 或手机热点。"; return }
         errorMessage = ""
-        guard let token = FileTransferAccessToken.generate() else { errorMessage = "无法生成访问令牌。"; return }
+        let token: String
+        do {
+            let saved = try codeStore.loadOrCreate()
+            usesTemporaryCode = saved == nil
+            token = saved ?? FileTransferAccessToken.generate()
+        } catch {
+            errorMessage = Self.codeReadError
+            return
+        }
+        let ip = network.ip
         let server = HTTPServer(ip: ip, token: token, sharedDirectory: sharedDirectory, receivedDirectory: receivedDirectory, maxBytes: Self.maxFileBytes)
+        server.codeStore = usesTemporaryCode ? nil : codeStore
+        let savedPort = UInt16(exactly: UserDefaults.standard.integer(forKey: TransferEndpoint.portKey))
         server.onReady = { [weak self, weak server] port in Task { @MainActor in
             guard let self, let server, self.server === server else { return }
             self.running = true
-            self.lastIP = ip
+            self.network = network
             self.startedAt = Date()
-            self.address = "http://\(ip):\(port)/?t=\(token)"
+            UserDefaults.standard.set(Int(port), forKey: TransferEndpoint.portKey)
+            let endpoint = server.endpoint
+            self.directAddress = endpoint.address(ip: ip, port: port, useIP: true)
+            self.localDomain = TransferLocalDomain(endpoint: endpoint, network: network) { [weak self, weak server] result in
+                guard let self, let server, self.server === server else { return }
+                self.applyDomain(result, address: endpoint.address(ip: ip, port: port))
+            }
             self.addressTimer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in Task { @MainActor in self?.checkAddress() } }
         }}
         server.onFailure = { [weak self, weak server] message in Task { @MainActor in
@@ -86,34 +128,61 @@ import Foundation
         server.onDevices = { [weak self, weak server] devices in Task { @MainActor in
             guard let self, let server, self.server === server else { return }
             self.connectedDevices = devices
-            self.pairedDevices = devices.count
             if !devices.contains(where: { $0.id == self.selectedDeviceIP }) {
                 self.selectedDeviceIP = devices.first?.id
             }
         }}
         self.server = server
-        server.start()
+        connectionCode = token
+        server.start(fixedPort: savedPort)
+    }
+
+    private func applyDomain(_ result: TransferLocalDomain.Result, address: String) {
+        switch result {
+        case .published:
+            self.address = address
+            domainIssue = nil
+        case .conflict:
+            self.address = directAddress
+            domainIssue = "本地域名已被占用，已切换到 IP 地址"
+        case .unavailable:
+            self.address = directAddress
+            domainIssue = "本地域名不可用，已切换到 IP 地址"
+        }
+    }
+
+    private func removeLocalDomain() {
+        localDomain?.stop()
+        localDomain = nil
+        domainIssue = nil
+        address = ""
+        directAddress = ""
+        network = nil
     }
 
     public func stop() {
         discardOutboundRemainder()
         addressTimer?.invalidate(); addressTimer = nil
+        removeLocalDomain()
         server?.stop(); server = nil
-        running = false; address = ""; startedAt = nil; pairedDevices = 0; lastIP = nil
+        running = false; startedAt = nil
+        connectionCode = ""
         connectedDevices = []; selectedDeviceIP = nil
-        incomingOffer = nil
     }
 
     private func checkAddress() {
         server?.reapSessions()
-        guard running, let ip = NetworkAddress.localIPv4(), ip != lastIP else { return }
+        guard running else { return }
+        let current = NetworkAddress.current()
+        guard current != network else { return }
+        guard current != nil else {
+            removeLocalDomain()
+            return
+        }
         stop(); start()
     }
 
     public func cancel(_ id: UUID) {
-        if incomingOffer?.id == id {
-            incomingOffer = nil
-        }
         server?.cancel(id)
     }
 
@@ -129,25 +198,10 @@ import Foundation
                 return
             }
         }
-        if incomingOffer?.id == id {
-            incomingOffer = nil
-        }
         if transfer.isInProgress {
             server?.cancel(id)
         }
         removeRecord(id)
-    }
-
-    public func acceptIncoming(_ id: UUID) {
-        guard incomingOffer?.id == id else { return }
-        incomingOffer = nil
-        if let transfer = transfers.first(where: { $0.id == id }), transfer.isText {
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(transfer.textContent ?? "", forType: .string)
-            server?.finishText(id, direction: .upload)
-            return
-        }
-        server?.acceptUpload(id)
     }
 
     public func openResource(_ transfer: Transfer) {
@@ -232,7 +286,9 @@ import Foundation
             importSharedFiles([url])
         }
     }
+}
 
+extension ShareStore {
     func chooseSharedFiles() {
         let targetDeviceIP = selectedDeviceIP
         let panel = NSOpenPanel()
@@ -369,13 +425,6 @@ import Foundation
                 continueOutboundQueue(after: transfer)
             }
         }
-        if transfer.direction == .upload, transfer.status == .pending {
-            if presentsIncomingOffer?(transfer) ?? true {
-                incomingOffer = transfer
-            }
-        } else if incomingOffer?.id == transfer.id {
-            incomingOffer = nil
-        }
     }
 
     private func persistHistory() {
@@ -389,7 +438,7 @@ import Foundation
         persistHistory()
     }
 
-    private func isManagedFile(_ url: URL) -> Bool {
+    func isManagedFile(_ url: URL) -> Bool {
         let path = url.resolvingSymlinksInPath().standardizedFileURL.path
         return isInside(path, directory: sharedDirectory) || isInside(path, directory: receivedDirectory)
     }
@@ -416,6 +465,7 @@ import Foundation
                 task.done = Int64(size)
                 task.status = .completed
                 task.detail = "历史文件"
+                task.createdAt = values.contentModificationDate
                 task.resourceURL = url
                 found.append((task, values.contentModificationDate ?? .distantPast))
             }
@@ -423,26 +473,5 @@ import Foundation
         guard !found.isEmpty else { return }
         transfers.insert(contentsOf: found.sorted { $0.1 > $1.1 }.map(\.0), at: 0)
         persistHistory()
-    }
-}
-
-/// Held outside the class so a pending receive can stay off the alert without growing ShareStore.
-@MainActor
-private enum ShareStoreIncomingOffers {
-    static var presenters: [ObjectIdentifier: (Transfer) -> Bool] = [:]
-}
-
-public extension ShareStore {
-    var presentsIncomingOffer: ((Transfer) -> Bool)? {
-        get { ShareStoreIncomingOffers.presenters[ObjectIdentifier(self)] }
-        set { ShareStoreIncomingOffers.presenters[ObjectIdentifier(self)] = newValue }
-    }
-
-    func revealIncomingOffer(_ id: UUID) {
-        guard let transfer = transfers.first(where: { $0.id == id }),
-              transfer.direction == .upload,
-              transfer.status == .pending
-        else { return }
-        incomingOffer = transfer
     }
 }

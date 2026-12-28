@@ -13,10 +13,14 @@ public struct LANTransferView: View {
 
 @MainActor
 public struct LANTransferTasksView: View {
-    public init() {}
+    @Binding private var search: TransferSearch
+
+    public init(search: Binding<TransferSearch> = .constant(TransferSearch())) {
+        _search = search
+    }
 
     public var body: some View {
-        TransferTaskPanel(store: ShareStore.shared)
+        TransferTaskPanel(store: ShareStore.shared, search: $search)
     }
 }
 

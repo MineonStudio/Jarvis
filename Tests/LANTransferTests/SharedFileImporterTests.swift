@@ -11,11 +11,11 @@ final class SharedFileImporterTests: XCTestCase {
         XCTAssertEqual(ShareStore.maxFileBytes, 2 * 1_073_741_824)
     }
 
-    func testAccessTokenUsesFourHexadecimalCharacters() throws {
+    func testPairingCodeUsesSixDigits() {
         for _ in 0 ..< 32 {
-            let token = try XCTUnwrap(FileTransferAccessToken.generate())
-            XCTAssertEqual(token.count, 4)
-            XCTAssertTrue(token.allSatisfy { "0123456789abcdef".contains($0) })
+            let token = FileTransferAccessToken.generate()
+            XCTAssertEqual(token.count, 6)
+            XCTAssertTrue(token.allSatisfy { "0123456789".contains($0) })
         }
     }
 

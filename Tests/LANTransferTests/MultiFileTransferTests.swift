@@ -9,13 +9,13 @@ final class MultiFileTransferTests: XCTestCase {
         try Data("hi".utf8).write(to: harness.shared.appendingPathComponent("notes.txt"))
         try Data("hi".utf8).write(to: harness.shared.appendingPathComponent("说明.txt"))
         let notes = try XCTUnwrap(offer(harness.server, name: "notes.txt", batch: UUID(), index: 1, count: 1))
-        let saved = try request("api/file?id=\(notes.uuidString)&t=1a2b", base: harness.base, cookie: harness.cookie)
+        let saved = try request("api/file?id=\(notes.uuidString)", base: harness.base, cookie: harness.cookie)
         let savedDisposition = try XCTUnwrap(saved.0.value(forHTTPHeaderField: "Content-Disposition"))
         XCTAssertTrue(savedDisposition.contains("filename=\"notes.txt\""))
         XCTAssertFalse(savedDisposition.contains("filename=\"download\""))
 
         let named = try XCTUnwrap(offer(harness.server, name: "说明.txt", batch: UUID(), index: 1, count: 1))
-        let unicode = try request("api/file?id=\(named.uuidString)&t=1a2b", base: harness.base, cookie: harness.cookie)
+        let unicode = try request("api/file?id=\(named.uuidString)", base: harness.base, cookie: harness.cookie)
         let unicodeDisposition = try XCTUnwrap(unicode.0.value(forHTTPHeaderField: "Content-Disposition"))
         XCTAssertTrue(unicodeDisposition.contains("filename=\"file.txt\""))
         XCTAssertTrue(unicodeDisposition.contains("filename*=UTF-8''"))
@@ -36,33 +36,16 @@ final class MultiFileTransferTests: XCTestCase {
         XCTAssertEqual(TransferBatchLimit.maximumCount, 50)
     }
 
-    func testIncomingBatchPromptDescribesTheWholeTransfer() {
-        var task = Transfer(id: UUID(), name: "photo.jpg", direction: .upload, total: 12, batchID: UUID(), batchIndex: 1, batchCount: 3)
-        task.status = .pending
-        XCTAssertEqual(task.batchPosition, "1/3")
-        XCTAssertEqual(task.incomingPromptTitle, "接收 3 个文件")
-        XCTAssertEqual(task.incomingPromptConfirm, "全部接收")
-        XCTAssertTrue(task.incomingPromptMessage.contains("1/3 · photo.jpg"))
-        task.batchFileNames = ["photo.jpg", "notes.txt", "clip.mp4"]
-        XCTAssertTrue(task.incomingPromptMessage.contains("photo.jpg、notes.txt、clip.mp4"))
-        XCTAssertTrue(task.incomingPromptMessage.contains("确认后会按顺序接收。"))
-        var single = Transfer(id: UUID(), name: "note.txt", direction: .upload, total: 4)
-        single.status = .pending
-        XCTAssertNil(single.batchPosition)
-        XCTAssertEqual(single.incomingPromptTitle, "接收文件")
-        XCTAssertEqual(single.incomingPromptConfirm, "下载")
-    }
-
     func testWebPageCanSelectAndReceiveMultipleFiles() {
         XCTAssertTrue(WebPage.html.contains("<input id=\"picker\" type=\"file\" multiple>"))
         XCTAssertTrue(WebPage.html.contains("选择文件，可多选"))
         XCTAssertTrue(WebPage.html.contains("acceptedDownloadBatch"))
-        XCTAssertTrue(WebPage.html.contains("全部接收"))
-        XCTAssertTrue(WebPage.html.contains("id=\"receivedFiles\""))
+        XCTAssertFalse(WebPage.html.contains("offerModal"))
+        XCTAssertTrue(WebPage.html.contains("id=\"historyList\""))
         XCTAssertTrue(WebPage.html.contains("getRandomValues"))
         XCTAssertTrue(WebPage.html.contains("function openStoredFile"))
         XCTAssertTrue(WebPage.html.contains("link.download"))
-        XCTAssertTrue(WebPage.html.contains("id=\"openDownload\""))
+        XCTAssertTrue(WebPage.html.contains("openStoredFile(record)"))
         XCTAssertTrue(WebPage.html.contains("打开"))
         XCTAssertTrue(WebPage.html.contains("预览"))
         XCTAssertTrue(WebPage.html.contains("mountImagePreview"))
@@ -70,7 +53,7 @@ final class MultiFileTransferTests: XCTestCase {
         XCTAssertTrue(WebPage.html.contains("bytes=0-4095"))
         XCTAssertTrue(WebPage.html.contains("function pullDownload"))
         XCTAssertTrue(WebPage.html.contains("browserStarted"))
-        XCTAssertTrue(WebPage.html.contains("userGesture"))
+        XCTAssertTrue(WebPage.html.contains("保存文件"))
         XCTAssertTrue(WebPage.html.contains("type==='application/json'"))
         XCTAssertFalse(WebPage.html.contains("randomUUID"))
     }
@@ -89,7 +72,7 @@ final class MultiFileTransferTests: XCTestCase {
         XCTAssertEqual(details["batchID"] as? String, batch.uuidString)
         XCTAssertEqual(details["batchIndex"] as? Int, 1)
         XCTAssertEqual(details["batchCount"] as? Int, 2)
-        XCTAssertEqual(try request("api/file?id=\(first.uuidString)&t=1a2b", base: harness.base, cookie: harness.cookie).0.statusCode, 200)
+        XCTAssertEqual(try request("api/file?id=\(first.uuidString)", base: harness.base, cookie: harness.cookie).0.statusCode, 200)
         XCTAssertEqual(try status(first, in: harness)["status"] as? String, TransferStatus.completed.rawValue)
 
         let second = try XCTUnwrap(offer(harness.server, name: "two.txt", batch: batch, index: 2, count: 2))
@@ -97,19 +80,18 @@ final class MultiFileTransferTests: XCTestCase {
         let nextDetails = try XCTUnwrap(JSONSerialization.jsonObject(with: next.1) as? [String: Any])
         XCTAssertEqual(nextDetails["name"] as? String, "two.txt")
         XCTAssertEqual(nextDetails["batchIndex"] as? Int, 2)
-        XCTAssertEqual(try request("api/file?id=\(second.uuidString)&t=1a2b", base: harness.base, cookie: harness.cookie).0.statusCode, 200)
+        XCTAssertEqual(try request("api/file?id=\(second.uuidString)", base: harness.base, cookie: harness.cookie).0.statusCode, 200)
     }
 
-    func testAcceptedUploadBatchReceivesTheNextFileWithoutAnotherPrompt() throws {
+    func testBatchUploadsEveryFileWithoutConfirmation() throws {
         let harness = try makeHarness()
         defer { harness.server.stop(); try? FileManager.default.removeItem(at: harness.root) }
         let batch = UUID()
         let first = try offerUpload(.init(name: "a.txt", batch: batch, index: 1, count: 2), in: harness)
-        XCTAssertEqual(try status(first, in: harness)["status"] as? String, TransferStatus.pending.rawValue)
+        XCTAssertEqual(try status(first, in: harness)["status"] as? String, TransferStatus.accepted.rawValue)
         let blocked = try request(uploadPath(name: "b.txt", batch: batch, index: 2, count: 2), base: harness.base, method: "POST", cookie: harness.cookie)
         XCTAssertEqual(blocked.0.statusCode, 409)
 
-        accept(first, on: harness.server)
         XCTAssertEqual(try request("api/upload?name=a.txt&id=\(first.uuidString)", base: harness.base, method: "PUT", body: Data("a".utf8), cookie: harness.cookie).0.statusCode, 201)
         let second = try offerUpload(.init(name: "b.txt", batch: batch, index: 2, count: 2), in: harness)
         XCTAssertEqual(try status(second, in: harness)["status"] as? String, TransferStatus.accepted.rawValue)
@@ -126,7 +108,6 @@ final class MultiFileTransferTests: XCTestCase {
         XCTAssertEqual(try request(uploadPath(name: "too-many.txt", batch: UUID(), index: 1, count: 51), base: harness.base, method: "POST", cookie: harness.cookie).0.statusCode, 400)
 
         let first = try offerUpload(.init(name: "a.txt", batch: batch, index: 1, count: 3), in: harness)
-        accept(first, on: harness.server)
         XCTAssertEqual(try request("api/upload?name=a.txt&id=\(first.uuidString)", base: harness.base, method: "PUT", body: Data("a".utf8), cookie: harness.cookie).0.statusCode, 201)
         let skipped = try request(uploadPath(name: "c.txt", batch: batch, index: 3, count: 3), base: harness.base, method: "POST", cookie: harness.cookie)
         XCTAssertEqual(skipped.0.statusCode, 409)
@@ -217,7 +198,7 @@ final class MultiFileTransferTests: XCTestCase {
         let received = root.appendingPathComponent("received")
         try FileManager.default.createDirectory(at: shared, withIntermediateDirectories: true)
         try FileManager.default.createDirectory(at: received, withIntermediateDirectories: true)
-        let server = HTTPServer(ip: "127.0.0.1", token: "1a2b", sharedDirectory: shared, receivedDirectory: received, maxBytes: 5 * 1024 * 1024)
+        let server = HTTPServer(ip: "127.0.0.1", token: "012345", sharedDirectory: shared, receivedDirectory: received, maxBytes: 5 * 1024 * 1024)
         let ready = expectation(description: "listener ready")
         var port: UInt16 = 0
         server.onReady = { value in port = value; ready.fulfill() }
@@ -225,17 +206,21 @@ final class MultiFileTransferTests: XCTestCase {
         server.start()
         wait(for: [ready], timeout: 5)
         let base = try XCTUnwrap(URL(string: "http://127.0.0.1:\(port)/"))
-        let entry = try request("?t=1a2b", base: base)
+        let entry = try request("api/pair", base: base, method: "POST", code: "012345")
+        XCTAssertEqual(entry.0.statusCode, 204)
         let cookie = try XCTUnwrap(entry.0.value(forHTTPHeaderField: "Set-Cookie")?.components(separatedBy: ";").first)
         return Harness(server: server, root: root, shared: shared, received: received, base: base, cookie: cookie)
     }
 
     private func request(
-        _ path: String, base: URL, method: String = "GET", body: Data? = nil, cookie: String? = nil
+        _ path: String, base: URL, method: String = "GET", body: Data? = nil, code: String? = nil, cookie: String? = nil
     ) throws -> (HTTPURLResponse, Data) {
         var input = try URLRequest(url: XCTUnwrap(URL(string: path, relativeTo: base)?.absoluteURL))
         input.httpMethod = method
         input.httpBody = body
+        if let code {
+            input.setValue(code, forHTTPHeaderField: "X-Jarvis-Code")
+        }
         if let cookie {
             input.setValue(cookie, forHTTPHeaderField: "Cookie")
         }
@@ -304,17 +289,6 @@ final class MultiFileTransferTests: XCTestCase {
         XCTAssertEqual(response.0.statusCode, 201, String(data: response.1, encoding: .utf8) ?? "")
         let details = try XCTUnwrap(JSONSerialization.jsonObject(with: response.1) as? [String: String])
         return try XCTUnwrap(UUID(uuidString: XCTUnwrap(details["id"])))
-    }
-
-    private func accept(_ id: UUID, on server: HTTPServer) {
-        let accepted = expectation(description: "accepted")
-        server.onTransfer = { transfer in
-            if transfer.id == id, transfer.status == .accepted {
-                accepted.fulfill()
-            }
-        }
-        server.acceptUpload(id)
-        wait(for: [accepted], timeout: 5)
     }
 
     private func status(_ id: UUID, in harness: Harness) throws -> [String: Any] {

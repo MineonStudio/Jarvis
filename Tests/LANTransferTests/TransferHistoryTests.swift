@@ -4,6 +4,53 @@ import Foundation
 import XCTest
 
 final class TransferHistoryTests: XCTestCase {
+    func testSearchNavigatesWithoutFilteringMessages() {
+        let active = Transfer(id: UUID(), name: "clip.mp4", direction: .download, total: 10)
+        let file = Transfer(id: UUID(), name: "Notes.PDF", direction: .upload, total: 3, status: .completed, targetDeviceIP: "192.168.0.31")
+        let text = Transfer(id: UUID(), name: "文本", direction: .download, total: 8, status: .failed, textContent: "会议 Notes")
+        let transfers = [file, active, text]
+        var search = TransferSearch()
+        search.query = "  notes  "
+        let chat = TransferListContent(transfers, search: search)
+        XCTAssertEqual(chat.messages.map(\.id), [text.id, file.id, active.id])
+        XCTAssertEqual(chat.matches, [file.id, text.id])
+        XCTAssertEqual(chat.target, file.id)
+        search.advance(by: -1)
+        XCTAssertEqual(TransferListContent(transfers, search: search).target, text.id)
+        search.advance()
+        XCTAssertEqual(TransferListContent(transfers, search: search).target, file.id)
+        search.query = ".31"
+        XCTAssertEqual(TransferListContent(transfers, search: search).matches, [file.id])
+        search.query = "会议"
+        XCTAssertEqual(TransferListContent(transfers, search: search).matches, [text.id])
+        search.query = "clip"
+        XCTAssertEqual(TransferListContent(transfers, search: search).target, active.id)
+        search.query = "空结果"
+        XCTAssertNil(TransferListContent(transfers, search: search).target)
+    }
+
+    func testChatUsesLocalDayAndTwentyFourHourTime() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(secondsFromGMT: 8 * 3600))
+        let midnight = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 1, day: 1)))
+        let before = midnight.addingTimeInterval(-60)
+        XCTAssertEqual(TransferChatTime.dayLabel(midnight, now: midnight, calendar: calendar), "1月1日")
+        XCTAssertEqual(TransferChatTime.dayLabel(before, now: midnight, calendar: calendar), "2025年12月31日")
+        XCTAssertEqual(TransferChatTime.clock(midnight, calendar: calendar), "00:00")
+        XCTAssertEqual(TransferChatTime.clock(before, calendar: calendar), "23:59")
+    }
+
+    func testHistorySupportsDatedAndUndatedRecords() throws {
+        let item = Transfer(id: UUID(), name: "file", direction: .download, total: 12)
+        let data = try JSONEncoder().encode(item)
+        let restored = try JSONDecoder().decode(Transfer.self, from: data)
+        XCTAssertEqual(restored.createdAt, item.createdAt)
+        var legacy = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        legacy.removeValue(forKey: "createdAt")
+        let oldRecord = try JSONDecoder().decode(Transfer.self, from: JSONSerialization.data(withJSONObject: legacy))
+        XCTAssertNil(oldRecord.createdAt)
+    }
+
     @MainActor
     func testRestoresSavedResourcesAndEndsInterruptedTask() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -123,26 +170,7 @@ final class TransferHistoryTests: XCTestCase {
         )
     }
 
-    func testTaskFilterMatchesDirectionAndFailure() {
-        var sent = Transfer(id: UUID(), name: "a.txt", direction: .download, total: 1)
-        sent.status = .completed
-        var sending = Transfer(id: UUID(), name: "a2.txt", direction: .download, total: 1)
-        sending.status = .active
-        var received = Transfer(id: UUID(), name: "b.txt", direction: .upload, total: 1)
-        received.status = .completed
-        var failed = Transfer(id: UUID(), name: "c.txt", direction: .download, total: 1)
-        failed.status = .failed
-        var cancelled = Transfer(id: UUID(), name: "d.txt", direction: .upload, total: 1)
-        cancelled.status = .cancelled
-
-        XCTAssertTrue(TransferTaskFilter.all.matches(sent))
-        XCTAssertTrue(TransferTaskFilter.sent.matches(sent))
-        XCTAssertTrue(TransferTaskFilter.sent.matches(sending))
-        XCTAssertTrue(TransferTaskFilter.sent.matches(failed))
-        XCTAssertFalse(TransferTaskFilter.received.matches(sent))
-        XCTAssertTrue(TransferTaskFilter.received.matches(received))
-        XCTAssertTrue(TransferTaskFilter.received.matches(cancelled))
-        XCTAssertEqual(TransferTaskFilter.allCases.map(\.title), ["全部", "接收", "发送"])
+    func testZeroByteFormatting() {
         XCTAssertTrue(TransferByteCount.string(from: 0).hasPrefix("0"))
         XCTAssertFalse(TransferByteCount.string(from: 0).localizedCaseInsensitiveContains("zero"))
     }

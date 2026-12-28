@@ -19,14 +19,6 @@ struct JarvisTransferNotificationBatch {
     private var batches: [UUID: Batch] = [:]
     private var seen: Set<UUID> = []
 
-    static func incomingOffer(_ transfer: Transfer) -> JarvisTransferNotification? {
-        guard transfer.direction == .upload, transfer.status == .pending else { return nil }
-        return JarvisTransferNotification(
-            identifier: incomingIdentifier(transfer),
-            body: incomingBody(transfer)
-        )
-    }
-
     mutating func notices(for transfer: Transfer) -> [JarvisTransferNotification] {
         guard transfer.status == .completed || transfer.status == .failed else { return [] }
         guard seen.insert(transfer.id).inserted else { return [] }
@@ -87,24 +79,6 @@ struct JarvisTransferNotificationBatch {
         }
         batches[batchID] = batch
         return notices
-    }
-
-    private static func incomingIdentifier(_ transfer: Transfer) -> String {
-        if let batchID = transfer.batchID, (transfer.batchCount ?? 1) > 1 {
-            return "incoming-offer-\(batchID.uuidString)"
-        }
-        return "incoming-offer-\(transfer.id.uuidString)"
-    }
-
-    private static func incomingBody(_ transfer: Transfer) -> String {
-        if transfer.isText {
-            return "收到一段文本"
-        }
-        if let count = transfer.batchCount, count > 1 {
-            return "收到 \(count) 个文件"
-        }
-        let name = transfer.name.trimmingCharacters(in: .whitespacesAndNewlines)
-        return name.isEmpty ? "收到一个文件" : "收到文件：\(name)"
     }
 
     private func expectedCount(_ transfer: Transfer) -> Int {

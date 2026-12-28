@@ -216,53 +216,14 @@ final class JarvisTransferNotificationTests: XCTestCase {
         XCTAssertTrue(batch.notices(for: transfer(name: "d", direction: .upload, status: .pending)).isEmpty)
     }
 
-    func testIncomingOfferNamesTheFileWithoutItsContents() {
-        let id = UUID()
-        let notice = JarvisTransferNotificationBatch.incomingOffer(
-            transfer(id: id, name: "截屏.png", direction: .upload, status: .pending)
-        )
-        XCTAssertEqual(notice, JarvisTransferNotification(
-            identifier: "incoming-offer-\(id.uuidString)",
-            body: "收到文件：截屏.png"
-        ))
-    }
-
-    func testIncomingTextOfferOmitsTheText() {
-        let notice = JarvisTransferNotificationBatch.incomingOffer(
-            transfer(name: "忽略", direction: .upload, status: .pending, text: "机密正文")
-        )
-        XCTAssertEqual(notice?.body, "收到一段文本")
-        XCTAssertFalse(notice?.body.contains("机密") ?? false)
-    }
-
-    func testIncomingBatchOfferUsesOneCount() {
-        let batchID = UUID()
-        let notice = JarvisTransferNotificationBatch.incomingOffer(
-            transfer(name: "一.pdf", direction: .upload, status: .pending, batchID: batchID, batchCount: 3)
-        )
-        XCTAssertEqual(notice, JarvisTransferNotification(
-            identifier: "incoming-offer-\(batchID.uuidString)",
-            body: "收到 3 个文件"
-        ))
-    }
-
-    func testIncomingOfferWithABlankNameStaysGeneric() {
-        let notice = JarvisTransferNotificationBatch.incomingOffer(
-            transfer(name: " ", direction: .upload, status: .pending)
-        )
-        XCTAssertEqual(notice?.body, "收到一个文件")
-    }
-
-    func testFinishedAndOutboundOffersDoNotAsk() {
-        XCTAssertNil(JarvisTransferNotificationBatch.incomingOffer(
-            transfer(name: "a", direction: .upload, status: .completed)
-        ))
-        XCTAssertNil(JarvisTransferNotificationBatch.incomingOffer(
-            transfer(name: "b", direction: .download, status: .pending)
-        ))
-        XCTAssertNil(JarvisTransferNotificationBatch.incomingOffer(
-            transfer(name: "c", direction: .upload, status: .accepted)
-        ))
+    func testDirectReceptionOnlyNotifiesAtCompletion() {
+        var batch = JarvisTransferNotificationBatch()
+        var file = transfer(name: "file.txt", direction: .upload, status: .accepted)
+        XCTAssertTrue(batch.notices(for: file).isEmpty)
+        file.status = .active
+        XCTAssertTrue(batch.notices(for: file).isEmpty)
+        file.status = .completed
+        XCTAssertEqual(batch.notices(for: file).map(\.body), ["已接收：file.txt"])
     }
 
     func testMixedBatchCountsOnlyFilesThatArrived() {

@@ -20,32 +20,6 @@ public struct LANConnectedDevice: Identifiable, Equatable, Sendable {
     }
 }
 
-public enum TransferTaskFilter: String, CaseIterable, Identifiable, Hashable {
-    case all
-    case received
-    case sent
-
-    public var id: String {
-        rawValue
-    }
-
-    public var title: String {
-        switch self {
-        case .all: "全部"
-        case .received: "接收"
-        case .sent: "发送"
-        }
-    }
-
-    public func matches(_ transfer: Transfer) -> Bool {
-        switch self {
-        case .all: true
-        case .received: transfer.direction == .upload
-        case .sent: transfer.direction == .download
-        }
-    }
-}
-
 enum TransferByteCount {
     private static let formatter: ByteCountFormatter = {
         let formatter = ByteCountFormatter()
@@ -63,6 +37,7 @@ public struct Transfer: Identifiable, Codable {
     public let id: UUID
     public let name: String
     public let direction: TransferDirection
+    public var createdAt: Date? = Date()
     public let total: Int64
     public var done: Int64 = 0
     public var bytesPerSecond: Double = 0
@@ -84,42 +59,6 @@ public struct Transfer: Identifiable, Codable {
         return "\(batchIndex)/\(batchCount)"
     }
 
-    public var incomingPromptTitle: String {
-        if isText {
-            return "接收文本"
-        }
-        if let batchCount, batchCount > 1 {
-            return "接收 \(batchCount) 个文件"
-        }
-        return "接收文件"
-    }
-
-    public var incomingPromptConfirm: String {
-        if isText {
-            return "复制文本"
-        }
-        if let batchCount, batchCount > 1 {
-            return "全部接收"
-        }
-        return "下载"
-    }
-
-    public var incomingPromptMessage: String {
-        if let text = textContent {
-            return text.count > 300 ? String(text.prefix(300)) + "…" : text
-        }
-        let size = TransferByteCount.string(from: total)
-        if let batchPosition {
-            if let names = batchFileNames, names.count > 1 {
-                let shown = names.prefix(6).joined(separator: "、")
-                let remainder = names.count > 6 ? " 等 \(names.count) 个文件" : ""
-                return "\(shown)\(remainder) · \(size)。确认后会按顺序接收。"
-            }
-            return "\(batchPosition) · \(name) · \(size)。确认后会按顺序接收其余文件"
-        }
-        return "\(name) · \(size)"
-    }
-
     public var isInProgress: Bool {
         status == .pending || status == .accepted || status == .active
     }
@@ -130,7 +69,7 @@ public struct Transfer: Identifiable, Codable {
 
     private enum CodingKeys: String, CodingKey {
         case id, name, direction, total, done, bytesPerSecond, status, detail, resourceURL, textContent, targetDeviceIP
-        case batchID, batchIndex, batchCount, batchFileNames
+        case batchID, batchIndex, batchCount, batchFileNames, createdAt
     }
 
     public init(
@@ -168,6 +107,7 @@ public struct Transfer: Identifiable, Codable {
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         id = try values.decode(UUID.self, forKey: .id)
+        createdAt = try values.decodeIfPresent(Date.self, forKey: .createdAt)
         name = try values.decode(String.self, forKey: .name)
         direction = try values.decode(TransferDirection.self, forKey: .direction)
         total = try values.decode(Int64.self, forKey: .total)

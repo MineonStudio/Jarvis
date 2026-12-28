@@ -1,12 +1,15 @@
 import Darwin
 import Foundation
 
-enum NetworkAddress {
-    static func localIPv4() -> String? {
+struct NetworkAddress: Equatable {
+    let ip: String
+    let interfaceIndex: UInt32
+
+    static func current() -> NetworkAddress? {
         var head: UnsafeMutablePointer<ifaddrs>?
         guard getifaddrs(&head) == 0, let head else { return nil }
         defer { freeifaddrs(head) }
-        var candidates: [(Int, String)] = []
+        var candidates: [(Int, NetworkAddress)] = []
         for item in sequence(first: head, next: { $0.pointee.ifa_next }) {
             let entry = item.pointee
             guard let addr = entry.ifa_addr, addr.pointee.sa_family == UInt8(AF_INET),
@@ -24,7 +27,9 @@ enum NetworkAddress {
                 (octets[0] == 100 && (64 ... 127).contains(octets[1]))
             guard lan else { continue }
             let priority = name == "en0" ? 0 : name.hasPrefix("en") ? 1 : name.hasPrefix("bridge") ? 2 : 3
-            candidates.append((priority, ip))
+            let index = if_nametoindex(entry.ifa_name)
+            guard index != 0 else { continue }
+            candidates.append((priority, NetworkAddress(ip: ip, interfaceIndex: index)))
         }
         return candidates.sorted { $0.0 < $1.0 }.first?.1
     }
