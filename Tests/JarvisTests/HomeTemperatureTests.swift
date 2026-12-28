@@ -1,4 +1,5 @@
 @testable import Jarvis
+import Observation
 import XCTest
 
 @MainActor
@@ -73,6 +74,25 @@ final class HomeTemperatureTests: XCTestCase {
         XCTAssertEqual(HomeThermalStatus.hot.guidance, "温度较高，建议减少高负载任务。")
         XCTAssertEqual(HomeThermalStatus.critical.guidance, "需要降温，请暂停高负载任务。")
         XCTAssertEqual(HomeThermalStatus.unknown.title, "未知")
+    }
+
+    func testDashboardLayoutOnlyObservesWarningVisibility() {
+        let monitor = HomeSystemMonitor()
+        withObservationTracking {
+            XCTAssertFalse(monitor.showsThermalGuidance)
+        } onChange: {
+            XCTFail("Ordinary samples must not invalidate dashboard layout")
+        }
+        monitor.record(HomeSystemSnapshot(cpu: 0.42, thermalStatus: .normal))
+        monitor.record(HomeSystemSnapshot(cpu: 0.25, thermalStatus: .warm))
+    }
+
+    func testDashboardReservesWarningSpaceUntilThermalPressureDrops() {
+        let monitor = HomeSystemMonitor()
+        for status in [HomeThermalStatus.normal, .hot, .critical, .warm, .hot, .unknown] {
+            monitor.record(HomeSystemSnapshot(thermalStatus: status))
+            XCTAssertEqual(monitor.showsThermalGuidance, status.guidance != nil)
+        }
     }
 
     func testThermalStatusDoesNotUseFixedCelsiusThresholds() {

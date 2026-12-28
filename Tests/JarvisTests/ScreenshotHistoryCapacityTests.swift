@@ -104,6 +104,35 @@ final class ScreenshotHistoryCapacityTests: XCTestCase {
         XCTAssertEqual(store.load().map(\.id).contains(refreshed.id), true)
     }
 
+    func testLatestScreenshotMatchesContentInsteadOfFileNameOrSize() throws {
+        let directory = makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let latest = ScreenshotCacheStore(fileURL: directory.appendingPathComponent("latest-screenshot.png"))
+        let history = directory.appendingPathComponent("history.png")
+        XCTAssertFalse(latest.matchesHistoryFile(at: history))
+        XCTAssertTrue(latest.save(data(256)))
+        XCTAssertFalse(latest.matchesHistoryFile(at: history))
+        try data(256).write(to: history)
+        XCTAssertTrue(latest.matchesHistoryFile(at: history))
+        XCTAssertTrue(latest.save(Data(repeating: 0x42, count: 256)))
+        XCTAssertFalse(latest.matchesHistoryFile(at: history))
+        XCTAssertTrue(latest.clear())
+        XCTAssertFalse(latest.matchesHistoryFile(at: history))
+    }
+
+    func testLoadedScreenshotSurvivesAtomicReplacementAndRemoval() throws {
+        let directory = makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = ScreenshotCacheStore(fileURL: directory.appendingPathComponent("latest-screenshot.png"))
+        let original = data(1024 * 1024)
+        XCTAssertTrue(store.save(original))
+        let loaded = try XCTUnwrap(store.load())
+        XCTAssertTrue(store.save(data(32)))
+        XCTAssertEqual(store.load(), data(32))
+        XCTAssertTrue(store.clear())
+        XCTAssertEqual(loaded, original)
+    }
+
     func testLatestScreenshotOlderThanCutoffIsRemoved() throws {
         let directory = makeDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }

@@ -141,7 +141,7 @@ final class ImageTextIndex {
 
     private static func load(_ fileURL: URL) async -> Loaded? {
         await Task.detached(priority: .utility) {
-            guard let data = try? Data(contentsOf: fileURL), !data.isEmpty else { return nil }
+            guard let data = try? Data(contentsOf: fileURL, options: .mappedIfSafe), !data.isEmpty else { return nil }
             return Loaded(data: data, hash: ImageContentHash.sha256(data))
         }.value
     }

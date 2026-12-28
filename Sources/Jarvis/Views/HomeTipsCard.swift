@@ -1,10 +1,11 @@
 import SwiftUI
 
 struct HomeTipsCard: View {
-    var illustrationHeight: CGFloat = 96
+    let illustrationHeight: CGFloat
+    let isActive: Bool
+    let pointerTracker: JarvisHomePointerTracker
     @Environment(AppModel.self) private var app
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.scenePhase) private var scenePhase
     @State private var index = 0
     @State private var isHovering = false
 
@@ -19,11 +20,10 @@ struct HomeTipsCard: View {
         return shortcuts + JarvisHomePrompt.featurePrompts + missing.map(JarvisHomePrompt.permissionPrompt)
     }
 
-    private var prompt: JarvisHomePrompt {
-        prompts[index % prompts.count]
-    }
-
     var body: some View {
+        let prompts = self.prompts
+        let currentPage = index % prompts.count
+        let prompt = prompts[currentPage]
         HomeDashboardCard(title: "小贴士", symbol: "lightbulb", contentSpacing: 10, contentPadding: 14) {
             VStack(spacing: 10) {
                 HomeTipIllustration(theme: prompt.illustration, height: illustrationHeight)
@@ -42,14 +42,14 @@ struct HomeTipsCard: View {
                             select(page)
                         } label: {
                             Capsule()
-                                .fill(page == index % prompts.count ? Color.jarvisAccent : Color.secondary.opacity(0.22))
-                                .frame(width: page == index % prompts.count ? 12 : 4, height: 4)
+                                .fill(page == currentPage ? Color.jarvisAccent : Color.secondary.opacity(0.22))
+                                .frame(width: page == currentPage ? 12 : 4, height: 4)
                                 .frame(width: 12, height: 18)
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("第 \(page + 1) 条小贴士")
-                        .accessibilityAddTraits(page == index % prompts.count ? .isSelected : [])
+                        .accessibilityAddTraits(page == currentPage ? .isSelected : [])
                     }
                 }
                 .frame(maxWidth: .infinity)
@@ -57,11 +57,16 @@ struct HomeTipsCard: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
         }
         .onHover { isHovering = $0 }
-        .task(id: "\(index)-\(scenePhase == .active && !isHovering)-\(prompts.count)") {
-            guard scenePhase == .active, !isHovering else { return }
+        .task(id: "\(index)-\(isActive && !isHovering)-\(prompts.count)") {
+            guard isActive, !isHovering else { return }
             do { try await Task.sleep(for: .seconds(8)) } catch { return }
             guard !Task.isCancelled else { return }
-            select((index + 1) % prompts.count)
+            let next = (index + 1) % prompts.count
+            if pointerTracker.isIdle {
+                index = next
+            } else {
+                select(next)
+            }
         }
     }
 

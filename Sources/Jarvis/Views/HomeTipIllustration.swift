@@ -5,7 +5,13 @@ import SwiftUI
 struct HomeTipIllustration: View {
     let theme: String
     var height: CGFloat = 96
+    @Environment(\.displayScale) private var displayScale
     @State private var image: NSImage?
+
+    /// One size per display scale, independent of live window resizing.
+    private var pixelSize: Int {
+        Int((144 * min(3, max(1, displayScale))).rounded(.up))
+    }
 
     var body: some View {
         Group {
@@ -17,9 +23,11 @@ struct HomeTipIllustration: View {
         }
         .frame(maxWidth: .infinity).frame(height: height)
         .accessibilityHidden(true)
-        .task(id: theme) {
+        .task(id: "\(theme)-\(pixelSize)") {
             guard let url = Bundle.main.resourceURL?.appendingPathComponent("HomeTips/\(theme).png") else { return }
-            image = await JarvisThumbnailCache.loadAsync(fileURL: url, maxPixelSize: 600, token: "home-tip-\(theme)")
+            let loaded = await JarvisThumbnailCache.loadAsync(fileURL: url, maxPixelSize: pixelSize, token: "home-tip-\(theme)")
+            guard !Task.isCancelled else { return }
+            image = loaded
         }
     }
 }

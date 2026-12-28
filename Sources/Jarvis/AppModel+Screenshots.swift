@@ -223,7 +223,6 @@ extension AppModel {
 
     @discardableResult
     private func setLatestScreenshot(_ data: Data) -> Bool {
-        latestScreenshotData = data
         guard screenshotCacheStore.save(data) else {
             showToast(JarvisFeedbackCopy.cacheSaveFailed)
             return false
@@ -283,7 +282,6 @@ extension AppModel {
             let savedFileURL = savedItem.map { historyStore.fileURL(for: $0) }
             DispatchQueue.main.async {
                 guard let self else { return }
-                self.latestScreenshotData = cacheSaved ? data : self.latestScreenshotData
                 self.screenshotHistory = history
                 self.editingHistoryID = Self.editingHistoryIDAfterFinalize(
                     endsSession: endsSession,
@@ -359,7 +357,7 @@ extension AppModel {
             screenshotController.cancelActiveSession()
             editingHistoryID = nil
         }
-        let deletedData = screenshotHistoryStore.data(for: item)
+        let deletingLatest = screenshotCacheStore.matchesHistoryFile(at: screenshotHistoryStore.fileURL(for: item))
         guard screenshotHistoryStore.delete(item) else {
             showToast(JarvisFeedbackCopy.deleteFailed)
             reloadScreenshotHistory()
@@ -368,7 +366,7 @@ extension AppModel {
         reloadScreenshotHistory()
         pruneUnreferencedImageText()
 
-        if let deletedData, latestScreenshotData == deletedData {
+        if deletingLatest {
             let replacement = screenshotHistory.first.flatMap { item in
                 screenshotHistoryStore.data(for: item)
             }
@@ -384,7 +382,6 @@ extension AppModel {
                     refreshClipboardCacheUsage()
                     return
                 }
-                latestScreenshotData = nil
             }
         }
         refreshClipboardCacheUsage()
