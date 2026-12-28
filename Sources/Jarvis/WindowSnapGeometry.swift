@@ -44,33 +44,14 @@ enum WindowSnapPlacement: String, CaseIterable, Sendable {
 
     func frame(in bounds: CGRect, gap: CGFloat = windowGap) -> CGRect {
         let unit = unitRect
-        var rect = CGRect(
-            x: bounds.minX + bounds.width * unit.minX,
-            y: bounds.minY + bounds.height * unit.minY,
-            width: bounds.width * unit.width, height: bounds.height * unit.height
-        )
-        guard gap > 0 else { return rect }
-        // Keep the whole seam on the leading tile. A half-point split is rounded
-        // away by the window server, so the two frames end up touching.
-        if unit.minX + unit.width < 1 {
-            rect.size.width -= gap
-            rect.size.width = floor(rect.maxX) - rect.minX
-        }
-        if unit.minX > 0 {
-            let minX = ceil(rect.minX)
-            rect.size.width -= minX - rect.minX
-            rect.origin.x = minX
-        }
-        if unit.minY + unit.height < 1 {
-            rect.size.height -= gap
-            rect.size.height = floor(rect.maxY) - rect.minY
-        }
-        if unit.minY > 0 {
-            let minY = ceil(rect.minY)
-            rect.size.height -= minY - rect.minY
-            rect.origin.y = minY
-        }
-        return rect
+        // Adjacent tiles must use the same cut even on an odd-sized display.
+        let cutX = gap > 0 ? ceil(bounds.midX) : bounds.midX
+        let cutY = gap > 0 ? ceil(bounds.midY) : bounds.midY
+        let left = unit.minX == 0 ? bounds.minX : cutX
+        let bottom = unit.minY == 0 ? bounds.minY : cutY
+        let right = unit.maxX == 1 ? bounds.maxX : cutX - gap
+        let top = unit.maxY == 1 ? bounds.maxY : cutY - gap
+        return CGRect(x: left, y: bottom, width: right - left, height: top - bottom)
     }
 
     func frame(preserving size: CGSize, in bounds: CGRect) -> CGRect {

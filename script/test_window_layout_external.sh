@@ -25,12 +25,13 @@ cat > "$FIXTURE_APP/Contents/Info.plist" <<'PLIST'
 </dict></plist>
 PLIST
 codesign --force --sign - "$FIXTURE_APP"
-open -n "$FIXTURE_APP"
+swift build --build-tests --scratch-path /Users/Shared/Jarvis/SwiftPM -Xswiftc -warnings-as-errors
+open -n "$FIXTURE_APP" --args --restore-once
 for _ in {1..30}; do
   FIXTURE_PID="$(pgrep -f -- "$FIXTURE_BINARY" || true)"
   if [[ -n "$FIXTURE_PID" ]]; then break; fi
   sleep 0.1
 done
 test -n "$FIXTURE_PID"
-JARVIS_WINDOW_LAYOUT_FIXTURE_PID="$FIXTURE_PID" swift test \
+JARVIS_WINDOW_LAYOUT_FIXTURE_PID="$FIXTURE_PID" swift test --skip-build \
   --scratch-path /Users/Shared/Jarvis/SwiftPM --filter WindowDragExternalWindowTests

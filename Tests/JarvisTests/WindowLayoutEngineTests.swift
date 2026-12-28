@@ -3,14 +3,14 @@ import AppKit
 import XCTest
 
 @MainActor
-final class WindowLayoutAccessibilityAdjustmentTests: XCTestCase {
+final class WindowLayoutEngineTests: XCTestCase {
     private let visibleFrame = CGRect(x: 0, y: 79, width: 2560, height: 1331)
 
-    func testSuccessfulAXResizeClampedToMinimumHeightKeepsLowerLayoutsAboveDock() {
+    func testSuccessfulAXResizeClampedToMinimumHeightKeepsLowerLayoutsAboveDock() async {
         for placement: WindowSnapPlacement in [.lowerLeft, .lowerRight, .halfBottom] {
             let window = LayoutAXWindow(minimumSize: CGSize(width: 800, height: 750))
 
-            let result = apply(placement, to: window)
+            let result = await apply(placement, to: window)
 
             XCTAssertEqual(result, .constrained)
             XCTAssertEqual(window.frame.height, 750)
@@ -19,12 +19,13 @@ final class WindowLayoutAccessibilityAdjustmentTests: XCTestCase {
         }
     }
 
-    func testSizeLimitsKeepAllLayoutsInsideAnOffsetDisplayWithSideDock() {
+    func testSizeLimitsKeepAllLayoutsInsideAnOffsetDisplayWithSideDock() async {
         let visible = CGRect(x: -1840, y: 1100, width: 1840, height: 1000)
         for placement in WindowSnapPlacement.allCases {
             let window = LayoutAXWindow(minimumSize: CGSize(width: 1100, height: 750))
 
-            XCTAssertEqual(apply(placement, to: window, in: visible), .constrained)
+            let result = await apply(placement, to: window, in: visible)
+            XCTAssertEqual(result, .constrained)
             XCTAssertTrue(visible.contains(window.frame))
             if placement.unitRect.minX > 0 {
                 XCTAssertEqual(window.frame.maxX, visible.maxX)
@@ -32,67 +33,68 @@ final class WindowLayoutAccessibilityAdjustmentTests: XCTestCase {
         }
     }
 
-    func testUnconstrainedResizeStillUsesExactRequestedFrame() {
+    func testUnconstrainedResizeStillUsesExactRequestedFrame() async {
         for placement in WindowSnapPlacement.allCases {
             let window = LayoutAXWindow()
 
-            XCTAssertEqual(apply(placement, to: window), .applied)
+            let result = await apply(placement, to: window)
+            XCTAssertEqual(result, .applied)
             XCTAssertEqual(window.frame, placement.frame(in: visibleFrame))
         }
     }
 
-    func testRejectedResizeMovesTheActualUnchangedSizeAboveDock() {
+    func testRejectedResizeMovesTheActualUnchangedSizeAboveDock() async {
         let window = LayoutAXWindow()
         window.acceptsSize = false
         let size = window.frame.size
 
-        XCTAssertEqual(apply(.lowerLeft, to: window), .constrained)
+        let result = await apply(.lowerLeft, to: window)
+        XCTAssertEqual(result, .constrained)
         XCTAssertEqual(window.frame.size, size)
         XCTAssertEqual(window.frame.minY, visibleFrame.minY)
     }
 
-    func testFixedSizeWindowIsMovedWithoutRequestingResize() {
+    func testFixedSizeWindowIsMovedWithoutRequestingResize() async {
         let window = LayoutAXWindow()
 
-        XCTAssertEqual(apply(.lowerRight, to: window, supportsResizing: false), .constrained)
+        let result = await apply(.lowerRight, to: window, supportsResizing: false)
+        XCTAssertEqual(result, .constrained)
         XCTAssertEqual(window.sizeWrites, 0)
         XCTAssertEqual(window.frame.maxX, visibleFrame.maxX)
         XCTAssertEqual(window.frame.minY, visibleFrame.minY)
     }
 
-    func testUnreadableSizeDoesNotReapplyPositionUsingAnAssumedSize() {
-        var positionWrites = 0
-        let adjustment = WindowLayoutAccessibilityAdjustment(
-            readSize: { nil }, setSize: { _ in true },
-            setPosition: { _ in positionWrites += 1; return true }
+    func testUnreadableFramePreventsAllWrites() async {
+        let engine = WindowLayoutEngine(
+            readFrame: { nil },
+            driver: .native { _ in XCTFail("Cannot safely adjust a missing window") }
         )
-        XCTAssertEqual(adjustment.apply(.lowerLeft, in: visibleFrame, supportsResizing: true), .failed)
-        XCTAssertEqual(positionWrites, 1)
+        let result = await engine.apply(.lowerLeft, in: visibleFrame)
+        XCTAssertEqual(result, .failed)
     }
 
-    func testFailedFinalPositionIsReportedAsFailure() {
-        let adjustment = WindowLayoutAccessibilityAdjustment(
-            readSize: { CGSize(width: 1280, height: 750) },
-            setSize: { _ in true }, setPosition: { _ in false }
-        )
-        XCTAssertEqual(adjustment.apply(.lowerLeft, in: visibleFrame, supportsResizing: true), .failed)
+    func testFinalPositionMustBeObservedEvenWhenAcknowledged() async {
+        for acknowledged in [false, true] {
+            let engine = WindowLayoutEngine(
+                readFrame: { CGRect(x: 500, y: 500, width: 1280, height: 750) },
+                driver: .accessibility(move: { _ in acknowledged }, resize: { _ in true }),
+                pause: { _ in }
+            )
+            let result = await engine.apply(.lowerLeft, in: visibleFrame)
+            XCTAssertEqual(result, .failed)
+        }
     }
 
-    func testTallLowerLayoutShrinksAfterParkingAboveTheDock() {
+    func testTallLowerLayoutShrinksAfterParkingAboveTheDock() async {
         let screenTop: CGFloat = 1440
         let window = DockClampedWindow(
             visibleFrame: visibleFrame,
             size: CGSize(width: 1100, height: 900),
             primaryDisplayTop: screenTop
         )
-        let adjustment = WindowLayoutAccessibilityAdjustment(
-            readSize: { window.size },
-            setSize: { window.setSize($0) },
-            setPosition: { window.setPosition($0); return true }
-        )
-
         for placement in [WindowSnapPlacement.lowerLeft, WindowSnapPlacement.lowerRight] {
-            XCTAssertEqual(adjustment.apply(placement, in: visibleFrame, supportsResizing: true), .applied)
+            let result = await apply(placement, to: window)
+            XCTAssertEqual(result, .applied)
             let expected = placement.frame(in: visibleFrame)
             let upper = placement == .lowerLeft
                 ? WindowSnapPlacement.upperLeft.frame(in: visibleFrame)
@@ -103,7 +105,7 @@ final class WindowLayoutAccessibilityAdjustmentTests: XCTestCase {
         }
     }
 
-    func testHalfLayoutsGrowFromTheTargetTopLeft() {
+    func testHalfLayoutsGrowFromTheTargetTopLeft() async {
         let screenTop: CGFloat = 1440
         let initial = CGRect(x: 400, y: 300, width: 1280, height: 665)
         for placement in [WindowSnapPlacement.halfLeft, .halfRight, .halfTop, .halfBottom] {
@@ -112,35 +114,25 @@ final class WindowLayoutAccessibilityAdjustmentTests: XCTestCase {
                 frame: initial,
                 primaryDisplayTop: screenTop
             )
-            let adjustment = WindowLayoutAccessibilityAdjustment(
-                readSize: { window.size },
-                setSize: { window.setSize($0) },
-                setPosition: { window.setPosition($0); return true }
-            )
-
-            XCTAssertEqual(adjustment.apply(placement, in: visibleFrame, supportsResizing: true), .applied)
+            let result = await apply(placement, to: window)
+            XCTAssertEqual(result, .applied)
             XCTAssertEqual(window.frame, placement.frame(in: visibleFrame))
         }
     }
 
-    func testHalfLeftLiftsATooTallWindowBeforeResizing() {
+    func testHalfLeftLiftsATooTallWindowBeforeResizing() async {
         let screenTop: CGFloat = 1440
         let window = ScreenEdgeClampedWindow(
             visibleFrame: visibleFrame,
             frame: CGRect(x: 80, y: 79, width: 900, height: 1500),
             primaryDisplayTop: screenTop
         )
-        let adjustment = WindowLayoutAccessibilityAdjustment(
-            readSize: { window.size },
-            setSize: { window.setSize($0) },
-            setPosition: { window.setPosition($0); return true }
-        )
-
-        XCTAssertEqual(adjustment.apply(.halfLeft, in: visibleFrame, supportsResizing: true), .applied)
+        let result = await apply(.halfLeft, to: window)
+        XCTAssertEqual(result, .applied)
         XCTAssertEqual(window.frame, WindowSnapPlacement.halfLeft.frame(in: visibleFrame))
     }
 
-    func testHalfLayoutsRetryWhenTheOpeningMoveDoesNotLand() {
+    func testHalfLayoutsRetryWhenTheOpeningMoveDoesNotLand() async {
         let screenTop: CGFloat = 1440
         let initial = CGRect(x: 1500, y: 180, width: 880, height: 420)
         for placement in [WindowSnapPlacement.halfLeft, .halfRight, .halfTop, .halfBottom] {
@@ -151,29 +143,21 @@ final class WindowLayoutAccessibilityAdjustmentTests: XCTestCase {
                     primaryDisplayTop: screenTop
                 )
                 var skippedOpeningMove = false
-                let adjustment = WindowLayoutAccessibilityAdjustment(
-                    readSize: { window.size },
-                    setSize: { window.setSize($0) },
-                    setPosition: { frame in
-                        if !skippedOpeningMove {
-                            skippedOpeningMove = true
-                            return acknowledgesWithoutMoving
-                        }
-                        window.setPosition(frame)
-                        return true
+                let result = await apply(placement, to: window, move: { frame in
+                    if !skippedOpeningMove {
+                        skippedOpeningMove = true
+                        return acknowledgesWithoutMoving
                     }
-                )
-
-                XCTAssertEqual(
-                    adjustment.apply(placement, in: visibleFrame, supportsResizing: true),
-                    .applied
-                )
+                    window.setPosition(frame)
+                    return true
+                })
+                XCTAssertEqual(result, .applied)
                 XCTAssertEqual(window.frame, placement.frame(in: visibleFrame))
             }
         }
     }
 
-    func testCharacterRowKeepsTheRequestedTopInsteadOfDroppingACell() {
+    func testCharacterRowKeepsTheRequestedTopInsteadOfDroppingACell() async {
         let visible = CGRect(x: 0, y: 89, width: 2560, height: 1321)
         for placement in [WindowSnapPlacement.halfBottom, .lowerRight, .upperRight, .halfRight] {
             let region = placement.frame(in: visible)
@@ -185,88 +169,147 @@ final class WindowLayoutAccessibilityAdjustmentTests: XCTestCase {
                 heightHigh: region.height + heightMiss,
                 heightQuantum: 30
             )
-            let adjustment = WindowLayoutAccessibilityAdjustment(
-                readSize: { window.frame.size },
-                setSize: { window.setSize($0) },
-                setPosition: { window.setPosition($0); return true }
-            )
-
-            XCTAssertEqual(adjustment.apply(placement, in: visible, supportsResizing: true), .applied)
+            let result = await apply(placement, to: window, in: visible)
+            XCTAssertEqual(result, .constrained)
             XCTAssertEqual(window.frame.height, region.height + heightMiss)
             XCTAssertEqual(window.frame.maxY, region.maxY)
             XCTAssertEqual(window.frame.minX, region.minX)
         }
     }
 
-    func testHalfTopWaitsUntilTheOpeningMoveLandsBeforeGrowing() {
+    func testHalfTopWaitsUntilTheOpeningMoveLandsBeforeGrowing() async {
         let window = DeferredMoveWindow(
             frame: CGRect(x: 640, y: 400, width: 1280, height: 700),
             visibleFrame: visibleFrame
         )
-        var adjustment = WindowLayoutAccessibilityAdjustment(
-            readSize: { window.frame.size },
-            setSize: { window.setSize($0) },
-            setPosition: { window.setPosition($0); return true },
-            readOrigin: { window.frame.origin }
-        )
-        adjustment.confirmMove = { window.landPendingMove() }
-
-        XCTAssertEqual(adjustment.apply(.halfTop, in: visibleFrame, supportsResizing: true), .applied)
+        let result = await apply(.halfTop, to: window, pause: { window.landPendingMove() })
+        XCTAssertEqual(result, .applied)
         XCTAssertEqual(window.frame, WindowSnapPlacement.halfTop.frame(in: visibleFrame))
     }
 
-    func testHalfTopStepsOffAQuarterTileBeforeFillingTheWidth() {
+    func testHalfTopStepsOffAQuarterTileBeforeFillingTheWidth() async {
         let window = TileLockedWindow(
             frame: WindowSnapPlacement.lowerLeft.frame(in: visibleFrame),
             visibleFrame: visibleFrame
         )
-        let adjustment = WindowLayoutAccessibilityAdjustment(
-            readSize: { window.frame.size },
-            setSize: { window.setSize($0) },
-            setPosition: { window.setPosition($0); return true },
-            readOrigin: { window.frame.origin }
-        )
-
-        XCTAssertEqual(adjustment.apply(.halfTop, in: visibleFrame, supportsResizing: true), .applied)
+        let result = await apply(.halfTop, to: window)
+        XCTAssertEqual(result, .applied)
         XCTAssertEqual(window.frame, WindowSnapPlacement.halfTop.frame(in: visibleFrame))
     }
 
-    func testHalfRightStepsOffASystemTileWhenTheMoveIsIgnored() {
+    func testHalfRightStepsOffASystemTileWhenTheMoveIsIgnored() async {
         let window = TileLockedWindow(
             frame: WindowSnapPlacement.halfLeft.frame(in: visibleFrame),
             visibleFrame: visibleFrame,
             ignoresPositionWhileLocked: true
         )
-        var adjustment = WindowLayoutAccessibilityAdjustment(
-            readSize: { window.frame.size },
-            setSize: { window.setSize($0) },
-            setPosition: { window.setPosition($0); return true },
-            readOrigin: { window.frame.origin }
-        )
-        adjustment.confirmMove = {}
-
-        XCTAssertEqual(adjustment.apply(.halfRight, in: visibleFrame, supportsResizing: true), .applied)
+        let result = await apply(.halfRight, to: window)
+        XCTAssertEqual(result, .applied)
         XCTAssertEqual(window.frame, WindowSnapPlacement.halfRight.frame(in: visibleFrame))
+    }
+
+    func testThreeIgnoredResizesNeverReplaceTheGoalWithASmallerFrame() async {
+        let bounds = CGRect(x: 0, y: 76, width: 2560, height: 1334)
+        var frame = CGRect(x: 23, y: 300, width: 1000, height: 800)
+        var requests: [CGSize] = []
+        let engine = WindowLayoutEngine(
+            readFrame: { frame },
+            driver: .accessibility(move: { rect in
+                frame.origin = CGPoint(x: rect.minX, y: rect.maxY - frame.height)
+                return true
+            }, resize: { size in
+                requests.append(size)
+                if requests.count > 3 {
+                    let top = frame.maxY
+                    frame.size = size
+                    frame.origin.y = top - size.height
+                }
+                return true
+            }),
+            pause: { _ in }
+        )
+        let result = await engine.apply(.halfTop, in: bounds)
+        let goal = CGRect(x: 0, y: 743, width: 2560, height: 667)
+        XCTAssertEqual(result, .applied)
+        XCTAssertEqual(frame, goal)
+        XCTAssertEqual(requests, Array(repeating: goal.size, count: 4))
+    }
+
+    func testTenPointsShortIsNotSuccess() async {
+        let goal = WindowSnapPlacement.halfTop.frame(in: visibleFrame)
+        var frame = goal
+        frame.size.width -= 10
+        let engine = WindowLayoutEngine(
+            readFrame: { frame },
+            driver: .accessibility(move: { _ in true }, resize: { _ in true }),
+            pause: { _ in }
+        )
+        let result = await engine.apply(.halfTop, in: visibleFrame)
+        XCTAssertEqual(result, .constrained)
+        XCTAssertEqual(frame.width, goal.width - 10)
+    }
+
+    func testLateRestoreIsCorrectedUnlessUserTakesOver() async {
+        let manual = CGRect(x: 300, y: 250, width: 973, height: 741)
+        let goal = WindowSnapPlacement.lowerRight.frame(in: visibleFrame)
+        for userTakesOver in [true, false] {
+            var frame = manual
+            var current = true
+            var writes = 0
+            var observations = 0
+            let engine = WindowLayoutEngine(
+                readFrame: { frame },
+                driver: .native { frame = $0; writes += 1 },
+                isCurrent: { current },
+                pause: { _ in
+                    observations += 1
+                    if observations == 2 {
+                        XCTAssertEqual(frame, goal)
+                        frame = manual
+                        current = !userTakesOver
+                    }
+                }
+            )
+            let result = await engine.apply(.lowerRight, in: visibleFrame)
+            XCTAssertEqual(result, userTakesOver ? .cancelled : .applied)
+            XCTAssertEqual(frame, userTakesOver ? manual : goal)
+            XCTAssertEqual(writes, userTakesOver ? 1 : 2)
+        }
     }
 
     private func apply(
         _ placement: WindowSnapPlacement,
-        to window: LayoutAXWindow,
+        to window: LayoutTestWindow,
         in bounds: CGRect? = nil,
-        supportsResizing: Bool = true
-    ) -> WindowLayoutAccessibilityAdjustment.Result {
-        WindowLayoutAccessibilityAdjustment(
-            readSize: { window.frame.size },
-            setSize: { window.setSize($0) },
-            setPosition: { window.setPosition($0); return true }
-        ).apply(placement, in: bounds ?? visibleFrame, supportsResizing: supportsResizing)
+        supportsResizing: Bool = true,
+        move: ((CGRect) -> Bool)? = nil,
+        pause: @escaping () -> Void = {}
+    ) async -> WindowLayoutEngine.Result {
+        let resize: (CGSize) -> Bool = { window.setSize($0) }
+        let position: (CGRect) -> Bool = move ?? { window.setPosition($0); return true }
+        let engine = WindowLayoutEngine(
+            readFrame: { window.frame },
+            driver: .accessibility(
+                move: position,
+                resize: supportsResizing ? resize : nil
+            ),
+            pause: { _ in pause() }
+        )
+        return await engine.apply(placement, in: bounds ?? visibleFrame)
     }
+}
+
+@MainActor
+private protocol LayoutTestWindow: AnyObject {
+    var frame: CGRect { get }
+    func setPosition(_ frame: CGRect)
+    func setSize(_ size: CGSize) -> Bool
 }
 
 /// Models an application that accepts AX writes while enforcing minimum size.
 /// Resizing preserves the AX top-left position, rather than AppKit's bottom-left.
 @MainActor
-private final class LayoutAXWindow {
+private final class LayoutAXWindow: LayoutTestWindow {
     private var axFrame = CGRect(x: 260, y: 200, width: 1400, height: 800)
     private let minimumSize: CGSize
     var acceptsSize = true
@@ -298,7 +341,7 @@ private final class LayoutAXWindow {
 /// Ignores a resize while its bottom hangs through the Dock, matching apps that
 /// acknowledge the AX write and keep the screen-clamped height.
 @MainActor
-private final class DockClampedWindow {
+private final class DockClampedWindow: LayoutTestWindow {
     private var axFrame: CGRect
     private let visibleFrame: CGRect
     private let primaryDisplayTop: CGFloat
@@ -319,10 +362,6 @@ private final class DockClampedWindow {
         WindowLayoutCoordinates.flipped(axFrame, primaryDisplayTop: primaryDisplayTop)
     }
 
-    var size: CGSize {
-        frame.size
-    }
-
     func setPosition(_ frame: CGRect) {
         axFrame.origin = WindowLayoutCoordinates.flipped(frame, primaryDisplayTop: primaryDisplayTop).origin
     }
@@ -337,7 +376,7 @@ private final class DockClampedWindow {
 /// Keeps the AX top-left fixed and refuses growth past the visible frame.
 /// A bottom that already hangs through the Dock ignores the resize entirely.
 @MainActor
-private final class ScreenEdgeClampedWindow {
+private final class ScreenEdgeClampedWindow: LayoutTestWindow {
     private var axFrame: CGRect
     private let visibleFrame: CGRect
     private let primaryDisplayTop: CGFloat
@@ -350,10 +389,6 @@ private final class ScreenEdgeClampedWindow {
 
     var frame: CGRect {
         WindowLayoutCoordinates.flipped(axFrame, primaryDisplayTop: primaryDisplayTop)
-    }
-
-    var size: CGSize {
-        frame.size
     }
 
     func setPosition(_ frame: CGRect) {
@@ -380,7 +415,7 @@ private final class ScreenEdgeClampedWindow {
 
 /// Rounds each edge up to its high value until the request falls a full cell below it.
 @MainActor
-private final class RowSnappedWindow {
+private final class RowSnappedWindow: LayoutTestWindow {
     var frame: CGRect
     let widthHigh: CGFloat
     let widthQuantum: CGFloat
@@ -420,7 +455,7 @@ private final class RowSnappedWindow {
 /// Applies a move only when asked to confirm it. Resizing keeps the top and
 /// clamps width to the screen edge at the live origin.
 @MainActor
-private final class DeferredMoveWindow {
+private final class DeferredMoveWindow: LayoutTestWindow {
     private(set) var frame: CGRect
     private let visibleFrame: CGRect
     private var pending: CGRect?
@@ -452,7 +487,7 @@ private final class DeferredMoveWindow {
 /// Ignores a standard half or quarter while the window is still tiled.
 /// A modest step off that size clears the tile.
 @MainActor
-private final class TileLockedWindow {
+private final class TileLockedWindow: LayoutTestWindow {
     private(set) var frame: CGRect
     private let visibleFrame: CGRect
     private let ignoresPositionWhileLocked: Bool
