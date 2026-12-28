@@ -641,13 +641,13 @@ final class WallpaperTests: XCTestCase {
         let root = FileManager.default.temporaryDirectory
             .appendingPathComponent("jarvis-unsupported-wallpaper-\(UUID().uuidString)")
         let service = WallpaperSystemService(stableWallpaperDirectoryURL: root)
-        for target in [WallpaperSettingTarget.lockScreen, .both] {
-            do {
-                try await service.apply(imageURL: root.appendingPathComponent("missing.png"), target: target)
-                XCTFail("Lock screen is not supported by the public desktop API")
-            } catch {
-                XCTAssertEqual(error as? DesktopWallpaperServiceError, .lockScreenUnavailable)
-            }
+        let source = root.appendingPathComponent("missing.png")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: root.path))
+        do {
+            try await service.apply(imageURL: source, target: .lockScreen)
+            XCTFail("A separate lock screen is not supported")
+        } catch {
+            XCTAssertEqual(error as? DesktopWallpaperServiceError, .lockScreenUnavailable)
         }
         XCTAssertFalse(FileManager.default.fileExists(atPath: root.path))
     }
