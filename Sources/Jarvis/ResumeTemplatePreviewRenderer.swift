@@ -19,6 +19,10 @@ enum ResumeTemplatePreviewRenderer {
         return cache
     }()
 
+    static func purgeCache() {
+        cache.removeAllObjects()
+    }
+
     static func image(template: ResumeTemplate, size: CGSize, displayScale: CGFloat) -> CGImage? {
         let width = (size.width * displayScale).rounded(.up)
         let height = (size.height * displayScale).rounded(.up)

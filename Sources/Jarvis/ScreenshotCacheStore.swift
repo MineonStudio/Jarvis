@@ -59,10 +59,19 @@ final class ScreenshotCacheStore: @unchecked Sendable {
         }
     }
 
+    /// Compare the two on-disk PNGs before deletion. Neither file needs to
+    /// stay in the app model just to identify the latest screenshot.
+    func matchesHistoryFile(at url: URL) -> Bool {
+        lock.withLock {
+            FileManager.default.contentsEqual(atPath: fileURL.path, andPath: url.path)
+        }
+    }
+
     func load() -> Data? {
         lock.withLock {
             do {
-                let data = try Data(contentsOf: fileURL)
+                // The cache is replaced atomically. Let macOS page in the PNG on demand.
+                let data = try Data(contentsOf: fileURL, options: .mappedIfSafe)
                 return data.isEmpty ? nil : data
             } catch CocoaError.fileReadNoSuchFile {
                 return nil

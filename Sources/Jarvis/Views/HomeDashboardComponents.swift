@@ -33,10 +33,9 @@ struct HomeDashboardCard<Content: View>: View {
 
 struct HomeDashboardHeader: View {
     let pointerTracker: JarvisHomePointerTracker
-    @Environment(AppModel.self) private var app
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 1)) { context in
+        TimelineView(.everyMinute) { context in
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 16) {
                     welcome(at: context.date)
@@ -61,7 +60,10 @@ struct HomeDashboardHeader: View {
                         height: min(1, max(-1, (location.y - frame.midY) / 180))
                     )
                 }
-                JarvisMascotView(diameter: 60, pointerDirection: direction, promptBubble: AnyView(EmptyView()))
+                JarvisMascotView(
+                    diameter: 60, pointerDirection: direction,
+                    promptBubble: AnyView(EmptyView()), isIdle: pointerTracker.isIdle
+                )
             }.frame(width: 60, height: 60)
             VStack(alignment: .leading, spacing: 7) {
                 Text("\(HomeDashboardFormatting.greeting(at: date))，\(displayName)")

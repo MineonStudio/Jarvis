@@ -3,7 +3,9 @@ import Foundation
 struct JarvisStartupSnapshot: Sendable {
     let clipboardItems: [ClipboardItem]
     let screenshotHistory: [ScreenshotHistoryItem]
-    let cachedScreenshot: Data?
+    let hasCachedScreenshot: Bool
+    let screenshotForMigration: Data?
+    let clipboardCacheAudit: ClipboardCacheAudit
     let clipboardCacheUsage: ClipboardCacheUsage
 }
 
@@ -16,19 +18,20 @@ actor JarvisStartupRepository {
 
         let clipboardItems = clipboardStore.load()
         let screenshotHistory = screenshotHistoryStore.load()
-        let cachedScreenshot = screenshotCacheStore.load()
-        let clipboard = clipboardCacheStore.usage()
+        let audit = clipboardCacheStore.audit(items: clipboardItems)
         let screenshots = screenshotHistoryStore.storedUsage()
         let latestBytes = screenshotCacheStore.storedBytes()
         return JarvisStartupSnapshot(
             clipboardItems: clipboardItems,
             screenshotHistory: screenshotHistory,
-            cachedScreenshot: cachedScreenshot,
+            hasCachedScreenshot: latestBytes > 0,
+            screenshotForMigration: screenshotHistory.isEmpty && latestBytes > 0 ? screenshotCacheStore.load() : nil,
+            clipboardCacheAudit: audit,
             clipboardCacheUsage: ClipboardCacheUsage(
-                usedBytes: clipboard.usedBytes + screenshots.bytes + latestBytes,
-                capacityBytes: clipboard.capacityBytes,
-                fileCount: clipboard.fileCount + screenshots.fileCount + (latestBytes > 0 ? 1 : 0),
-                clipboardBytes: clipboard.usedBytes,
+                usedBytes: audit.cacheBytes + screenshots.bytes + latestBytes,
+                capacityBytes: audit.capacityBytes,
+                fileCount: audit.cacheFileCount + screenshots.fileCount + (latestBytes > 0 ? 1 : 0),
+                clipboardBytes: audit.cacheBytes,
                 screenshotBytes: screenshots.bytes + latestBytes
             )
         )
