@@ -1,5 +1,4 @@
 import AppKit
-import CryptoKit
 import Foundation
 import ImageIO
 
@@ -944,7 +943,7 @@ enum DesktopWallpaperServiceError: LocalizedError, Equatable {
     var errorDescription: String? {
         switch self {
         case .noScreens: "没有找到可设置的显示器"
-        case .lockScreenUnavailable: "macOS 不支持通过公开接口直接设置锁屏壁纸，请在系统设置中完成"
+        case .lockScreenUnavailable: "无法单独更换锁屏背景，请选择同步桌面与锁屏"
         case let .failed(message): "桌面壁纸设置失败：\(message)"
         }
     }
@@ -969,6 +968,10 @@ struct DesktopWallpaperService {
         self.screensProvider = screensProvider
         self.getImage = getImage
         self.setImage = setImage
+    }
+
+    var hasScreens: Bool {
+        !screensProvider().isEmpty
     }
 
     func isApplied(imageURL: URL) -> Bool {
@@ -1033,20 +1036,20 @@ struct DesktopWallpaperService {
     }
 }
 
-/// Use only the documented desktop API. Lock/login screens and Spaces policy
-/// belong to System Settings; never edit the wallpaper agent's private store.
+/// Keep the public desktop-only path separate so it cannot overwrite a shared configuration.
 @MainActor
 struct WallpaperSystemService {
-    private let fileManager: FileManager
     private let desktopWallpaperService: DesktopWallpaperService
     private let stableWallpaperDirectoryURL: URL
+    private let sync: WallpaperSync
 
     init(
         desktopWallpaperService: DesktopWallpaperService? = nil,
         fileManager: FileManager = .default,
-        stableWallpaperDirectoryURL: URL? = nil
+        stableWallpaperDirectoryURL: URL? = nil,
+        sync: WallpaperSync = WallpaperSync()
     ) {
-        self.fileManager = fileManager
+        self.sync = sync
         self.desktopWallpaperService = desktopWallpaperService ?? DesktopWallpaperService()
         self.stableWallpaperDirectoryURL = stableWallpaperDirectoryURL ?? fileManager
             .homeDirectoryForCurrentUser
@@ -1056,23 +1059,20 @@ struct WallpaperSystemService {
     }
 
     func apply(imageURL: URL, target: WallpaperSettingTarget) async throws {
-        guard target == .desktop else {
+        guard target != .lockScreen else {
             throw DesktopWallpaperServiceError.lockScreenUnavailable
         }
-        guard imageURL.isFileURL, WallpaperImageValidation.isValidImage(at: imageURL) else {
-            throw WallpaperStoreError.invalidImage
-        }
-        // Immutable, content-addressed files prevent stale image caches when
-        // switching pictures and survive deletion from the downloaded library.
-        let data = try Data(contentsOf: imageURL)
-        let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
-        let ext = imageURL.pathExtension.lowercased().filter { $0.isLetter || $0.isNumber }
-        let stableURL = stableWallpaperDirectoryURL.appendingPathComponent(
-            "wallpaper-\(digest).\(ext.isEmpty ? "jpg" : ext)"
+        let stableURL = try await WallpaperFile.prepare(
+            imageURL, in: stableWallpaperDirectoryURL
         )
-        try fileManager.createDirectory(at: stableWallpaperDirectoryURL, withIntermediateDirectories: true)
-        if !fileManager.fileExists(atPath: stableURL.path) {
-            try data.write(to: stableURL, options: .atomic)
+        try Task.checkCancellation()
+        if target == .both {
+            guard desktopWallpaperService.hasScreens else {
+                throw DesktopWallpaperServiceError.noScreens
+            }
+            try await sync.apply(stableURL) { desktopWallpaperService.isApplied(imageURL: stableURL) }
+            JarvisLog.info(category: .window, event: "wallpaper.sync.verified")
+            return
         }
         try desktopWallpaperService.apply(imageURL: stableURL, target: .desktop)
         // Give the system time to accept the request; a successful setter alone
@@ -1307,9 +1307,9 @@ final class WallpaperViewModel: ObservableObject {
             }
             try await wallpaperSystemService.apply(imageURL: localURL, target: target)
             errorMessage = nil
-            appliedWallpaperID = savedItem.id
+            appliedWallpaperID = target == .both ? savedItem.id : nil
             refreshLibrary()
-            return "已设为桌面壁纸"
+            return target == .both ? "已同步所有桌面与锁屏设置" : "已设为桌面壁纸"
         } catch {
             appliedWallpaperID = nil
             JarvisLog.error(
