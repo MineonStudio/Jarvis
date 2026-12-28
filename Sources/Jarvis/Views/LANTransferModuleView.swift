@@ -5,6 +5,8 @@ import SwiftUI
 struct LANTransferModuleView: View {
     @ObservedObject private var store = ShareStore.shared
 
+    @State private var search = TransferSearch()
+
     var body: some View {
         JarvisContentArea(
             leadingToolbar: {
@@ -28,24 +30,25 @@ struct LANTransferModuleView: View {
                 }
             },
             trailingToolbar: {
-                ToolbarSpacer(.fixed, placement: .automatic)
+                ToolbarItem(id: "lan-transfer.search", placement: .automatic) {
+                    JarvisToolbarSearchField(
+                        text: $search.query,
+                        placeholder: "搜索文件、文本或设备",
+                        onSubmit: { search.advance() }
+                    )
+                    .onExitCommand { search.query = "" }
+                }
             },
             content: {
-                GeometryReader { geometry in
-                    let spacing = JarvisSpacing.columnGap
-                    let availableHeight = max(0, geometry.size.height - spacing)
-                    VStack(spacing: spacing) {
-                        LANTransferView()
-                            .frame(maxWidth: .infinity)
-                            .frame(height: availableHeight / 3)
-                            .jarvisModulePanel()
+                VStack(spacing: JarvisSpacing.columnGap) {
+                    LANTransferView()
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 176)
+                        .jarvisModulePanel()
 
-                        LANTransferTasksView()
-                            .frame(maxWidth: .infinity)
-                            .frame(height: availableHeight * 2 / 3)
-                            .jarvisModulePanel()
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    LANTransferTasksView(search: $search)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .jarvisModulePanel()
                 }
             }
         )

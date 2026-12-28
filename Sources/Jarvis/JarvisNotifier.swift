@@ -13,8 +13,6 @@ final class JarvisNotifier {
     private var transferBatch = JarvisTransferNotificationBatch()
     private var holidayTask: Task<Void, Never>?
     private var authorizationRequest: Task<Bool, Never>?
-    private var deferredIncomingOfferID: UUID?
-    private var announcedIncomingOffers: Set<UUID> = []
     weak var app: AppModel?
 
     init(defaults: UserDefaults = .standard, delivery: (any JarvisNotificationDelivering)? = nil) {
@@ -264,7 +262,6 @@ final class JarvisNotifier {
             app.toolUsage.recordOpen(.screenRecording)
             app.selectedSection = .skill(.screenRecording)
         case .fileTransfer:
-            revealDeferredIncomingOffer()
             app.toolUsage.recordOpen(.lanTransfer)
             app.selectedSection = .skill(.lanTransfer)
         case .meetingModels:
@@ -282,58 +279,5 @@ final class JarvisNotifier {
                 || candidate.frameAutosaveName == JarvisMainWindowController.frameAutosaveName
         }) else { return false }
         return window.isKeyWindow && window.isVisible && !window.isMiniaturized
-    }
-}
-
-extension JarvisNotifier {
-    func shouldPresentIncomingOffer(_ transfer: Transfer) -> Bool {
-        if Self.mainWindowIsKey {
-            return true
-        }
-        return !noteIncomingOffer(transfer)
-    }
-
-    func clearDeferredIncomingOffer(id: UUID) {
-        guard deferredIncomingOfferID == id else { return }
-        deferredIncomingOfferID = nil
-    }
-
-    func revealDeferredIncomingOffer() {
-        guard let id = deferredIncomingOfferID else { return }
-        deferredIncomingOfferID = nil
-        ShareStore.shared.revealIncomingOffer(id)
-    }
-}
-
-private extension JarvisNotifier {
-    func noteIncomingOffer(_ transfer: Transfer) -> Bool {
-        guard let notice = JarvisTransferNotificationBatch.incomingOffer(transfer) else { return false }
-        guard announcedIncomingOffers.insert(transfer.id).inserted else { return true }
-        let offerID = transfer.id
-        deferredIncomingOfferID = offerID
-        Task { [weak self] in
-            await self?.deliverIncomingOffer(offerID, notice: notice)
-        }
-        return true
-    }
-
-    func deliverIncomingOffer(_ id: UUID, notice: JarvisTransferNotification) async {
-        let posted = await post(
-            identifier: notice.identifier,
-            title: "文件传输",
-            body: notice.body,
-            route: .fileTransfer
-        )
-        guard !posted, deferredIncomingOfferID == id else { return }
-        deferredIncomingOfferID = nil
-        presentIncomingOffer(id)
-    }
-
-    func presentIncomingOffer(_ id: UUID) {
-        ShareStore.shared.revealIncomingOffer(id)
-        guard let app else { return }
-        app.toolUsage.recordOpen(.lanTransfer)
-        app.selectedSection = .skill(.lanTransfer)
-        JarvisMenuBarController.shared.reopenMainWindow(preservingSelection: true)
     }
 }

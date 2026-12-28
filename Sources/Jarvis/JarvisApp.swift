@@ -32,13 +32,7 @@ struct JarvisApp: App {
         // Determine first launch before recording this installation.
         JarvisInstallSource.recordIfMissing()
         _appModel = State(initialValue: appModel)
-        ShareStore.shared.presentsIncomingOffer = { [weak appModel] transfer in
-            appModel?.notifications.shouldPresentIncomingOffer(transfer) ?? true
-        }
         ShareStore.shared.onTransferEvent = { [weak appModel] transfer in
-            if transfer.status != .pending {
-                appModel?.notifications.clearDeferredIncomingOffer(id: transfer.id)
-            }
             let fields = [
                 "direction": transfer.direction.rawValue,
                 "status": transfer.status.rawValue,
@@ -105,7 +99,6 @@ struct JarvisApp: App {
 private struct JarvisRootView: View {
     let appModel: AppModel
     @Environment(\.openWindow) private var openWindow
-    @ObservedObject private var shareStore = ShareStore.shared
 
     @StateObject private var mainWindowController = JarvisMainWindowController()
     @State private var onboardingContentSize: CGSize?
@@ -122,6 +115,12 @@ private struct JarvisRootView: View {
         .environmentObject(appModel.resumeWorkspace)
         .tint(appModel.accentColorPreference.resolvedColor)
         .accentColor(appModel.accentColorPreference.resolvedColor)
+        .onChange(of: appModel.accentColorPreference, initial: true) { _, preference in
+            TransferAccent.update(preference.nsColor)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSColor.systemColorsDidChangeNotification)) { _ in
+            TransferAccent.update(appModel.accentColorPreference.nsColor)
+        }
         .jarvisTheme(
             appModel.themePreference,
             systemColorScheme: appModel.systemColorScheme
@@ -138,25 +137,6 @@ private struct JarvisRootView: View {
                     .environment(appModel)
                     .environment(\.jarvisFlatControls, true)
                     .environment(\.jarvisContentButtonShadows, true)
-            }
-        }
-        .alert(shareStore.incomingOffer?.incomingPromptTitle ?? "接收文件", isPresented: Binding(
-            get: { shareStore.incomingOffer != nil },
-            set: { _ in }
-        )) {
-            Button("取消", role: .cancel) {
-                if let offer = shareStore.incomingOffer {
-                    shareStore.cancel(offer.id)
-                }
-            }
-            Button(shareStore.incomingOffer?.incomingPromptConfirm ?? "下载") {
-                if let offer = shareStore.incomingOffer {
-                    shareStore.acceptIncoming(offer.id)
-                }
-            }
-        } message: {
-            if let offer = shareStore.incomingOffer {
-                Text(offer.incomingPromptMessage)
             }
         }
         .jarvisToastOverlay(appModel.toast(for: .main))
