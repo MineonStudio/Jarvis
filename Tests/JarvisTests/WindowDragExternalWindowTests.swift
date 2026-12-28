@@ -31,6 +31,71 @@ final class WindowDragExternalWindowTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(target.frame), fixture)
     }
 
+    func testPresetsOnIndependentApp() async throws {
+        guard JarvisPrivacyPermissionAccess.isAccessibilityTrusted() else {
+            throw XCTSkip("Window resizing requires Accessibility")
+        }
+        let initial = try await fixtureWindow()
+        let pid = try XCTUnwrap(ProcessInfo.processInfo.environment["JARVIS_WINDOW_LAYOUT_FIXTURE_PID"].flatMap(pid_t.init))
+        let app = try XCTUnwrap(NSRunningApplication(processIdentifier: pid))
+        guard app.bundleIdentifier == "com.jarvis.window-layout-fixture" else { return XCTFail("Unexpected test process") }
+        let controller = WindowLayoutController { XCTFail($0) }
+        let picker = WindowLayoutPickerController(
+            layoutController: controller, overlay: WindowSnapOverlayController(animationsEnabled: false)
+        )
+        defer { picker.cancel() }
+        for screen in NSScreen.screens {
+            for placement in WindowSnapPlacement.allCases {
+                for usePicker in [false, true] {
+                    let focused = try XCTUnwrap(WindowDragTarget.captureFocusedWindow(of: app))
+                    try await reset(focused, to: initial)
+                    let fixture = try await fixtureWindow()
+                    XCTAssertEqual(fixture.size, initial.size)
+                    let expected = placement.frame(in: WindowLayoutScreenArea.visibleFrame(for: screen))
+                    if usePicker {
+                        let target = try XCTUnwrap(WindowDragTarget.captureFocusedWindow(of: app))
+                        picker.present(target: target, on: screen)
+                        let geometry = try XCTUnwrap(picker.overlay.geometry)
+                        let cell = geometry.localRect(for: placement)
+                        let point = CGPoint(x: geometry.frame.minX + cell.midX, y: geometry.frame.minY + cell.midY)
+                        picker.mouseDown(at: point)
+                        picker.mouseUp(at: point)
+                    } else {
+                        let point = CGPoint(x: fixture.midX, y: fixture.maxY - 15)
+                        let target = try XCTUnwrap(WindowDragTarget.capture(at: point, eventWindow: nil))
+                        guard target.processIdentifier == pid else { return XCTFail("Unexpected drag target") }
+                        controller.apply(placement, to: target, on: screen)
+                    }
+                    let pending = try XCTUnwrap(controller.pendingLayout)
+                    await pending.value
+                    let actual = try await fixtureWindow()
+                    let context = "\(placement.rawValue) picker=\(usePicker) expected=\(expected) actual=\(actual)"
+                    XCTAssertEqual(actual.minX, expected.minX, accuracy: 1, context)
+                    XCTAssertEqual(actual.minY, expected.minY, accuracy: 1, context)
+                    XCTAssertEqual(actual.width, expected.width, accuracy: 1, context)
+                    XCTAssertEqual(actual.height, expected.height, accuracy: 1, context)
+                }
+            }
+        }
+    }
+
+    private func reset(_ target: WindowDragTarget, to initial: CGRect) async throws {
+        let window = try XCTUnwrap(target.accessibilityWindow)
+        var point = WindowLayoutCoordinates.flipped(initial, primaryDisplayTop: NSScreen.screens.first?.frame.maxY ?? 0).origin
+        var size = initial.size
+        let origin = try XCTUnwrap(AXValueCreate(.cgPoint, &point))
+        let dimensions = try XCTUnwrap(AXValueCreate(.cgSize, &size))
+        for _ in 0 ..< 3 {
+            XCTAssertEqual(AXUIElementSetAttributeValue(window, kAXPositionAttribute as CFString, origin), .success)
+            try await Task.sleep(for: .milliseconds(30))
+            XCTAssertEqual(AXUIElementSetAttributeValue(window, kAXSizeAttribute as CFString, dimensions), .success)
+            try await Task.sleep(for: .milliseconds(50))
+            if target.frame?.size == initial.size {
+                return
+            }
+        }
+    }
+
     private func fixtureWindow() async throws -> CGRect {
         _ = NSApplication.shared
         guard let raw = ProcessInfo.processInfo.environment["JARVIS_WINDOW_LAYOUT_FIXTURE_PID"],

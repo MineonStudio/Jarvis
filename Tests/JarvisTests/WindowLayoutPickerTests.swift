@@ -60,6 +60,24 @@ final class WindowLayoutPickerTests: XCTestCase {
         XCTAssertTrue(controller.overlay.optionPanels.values.allSatisfy(\.ignoresMouseEvents))
     }
 
+    func testNewPresetCancelsVerificationOfThePreviousPreset() async throws {
+        let original = window()
+        defer { original.close() }
+        let target = try XCTUnwrap(WindowDragTarget.captureNativeWindow(original))
+        let screen = try XCTUnwrap(NSScreen.main)
+        let controller = WindowLayoutController { XCTFail($0) }
+        controller.apply(.lowerRight, to: target, on: screen)
+        let first = try XCTUnwrap(controller.pendingLayout)
+        try await Task.sleep(for: .milliseconds(60))
+        controller.apply(.upperLeft, to: target, on: screen)
+        let second = try XCTUnwrap(controller.pendingLayout)
+        await first.value
+        await second.value
+        XCTAssertTrue(first.isCancelled)
+        XCTAssertNil(controller.pendingLayout)
+        XCTAssertEqual(original.frame, WindowSnapPlacement.upperLeft.frame(in: WindowLayoutScreenArea.visibleFrame(for: screen)))
+    }
+
     func testCancellationAndMismatchedPressReleaseNeverChangeTheTarget() throws {
         let original = window()
         defer { original.close() }

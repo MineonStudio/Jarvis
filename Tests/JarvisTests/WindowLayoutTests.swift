@@ -42,7 +42,7 @@ final class WindowLayoutTests: XCTestCase {
         XCTAssertEqual(right.maxX, visibleFrame.maxX)
         XCTAssertEqual(left.minY, visibleFrame.minY)
         XCTAssertEqual(right.maxY, visibleFrame.maxY)
-        XCTAssertGreaterThanOrEqual(right.minX - left.maxX, WindowSnapPlacement.windowGap)
+        XCTAssertEqual(right.minX - left.maxX, WindowSnapPlacement.windowGap)
         XCTAssertLessThanOrEqual(left.maxX, right.minX - WindowSnapPlacement.windowGap)
         XCTAssertEqual(left.maxX, floor(left.maxX))
         XCTAssertEqual(right.minX, ceil(right.minX))
@@ -59,7 +59,7 @@ final class WindowLayoutTests: XCTestCase {
 
         XCTAssertGreaterThanOrEqual(upperRight.minX - upperLeft.maxX, WindowSnapPlacement.windowGap)
         XCTAssertGreaterThanOrEqual(lowerRight.minX - lowerLeft.maxX, WindowSnapPlacement.windowGap)
-        XCTAssertGreaterThanOrEqual(upperLeft.minY - lowerLeft.maxY, WindowSnapPlacement.windowGap)
+        XCTAssertEqual(upperLeft.minY - lowerLeft.maxY, WindowSnapPlacement.windowGap)
         XCTAssertGreaterThanOrEqual(upperRight.minY - lowerRight.maxY, WindowSnapPlacement.windowGap)
         XCTAssertEqual(lowerLeft.maxY, floor(lowerLeft.maxY))
         XCTAssertEqual(upperLeft.minY, ceil(upperLeft.minY))

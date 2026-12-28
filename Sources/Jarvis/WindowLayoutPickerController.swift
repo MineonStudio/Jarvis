@@ -25,6 +25,7 @@ final class WindowLayoutPickerController {
 
     func present(target: WindowDragTarget, on screen: NSScreen) {
         cancel()
+        layoutController.cancelPendingLayout()
         self.target = target
         JarvisLog.info(category: .window, event: "windowLayout.picker.shown", fields: ["native": String(target.nativeWindow != nil)])
         overlay.present(on: screen, acceptsClicks: true)

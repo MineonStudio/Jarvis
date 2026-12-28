@@ -132,8 +132,18 @@ final class WindowLayoutController {
         JarvisPrivacyPermissionAccess.requestAccessibilityAccess()
     }
 
+    private(set) var pendingLayout: Task<Void, Never>?
+
+    isolated deinit { pendingLayout?.cancel() }
+
+    func cancelPendingLayout() {
+        pendingLayout?.cancel()
+        pendingLayout = nil
+    }
+
     func apply(_ placement: WindowSnapPlacement, to target: WindowDragTarget, on screen: NSScreen) {
-        guard target.frame != nil else { return }
+        cancelPendingLayout()
+        let mouseDowns = Self.mouseDownCount
         switch target.resolveAccessibilityWindow() {
         case .ready:
             break
@@ -145,80 +155,72 @@ final class WindowLayoutController {
             statusHandler(JarvisFeedbackCopy.noAdjustableWindow)
             return
         }
-        let visibleFrame = WindowLayoutScreenArea.visibleFrame(for: screen)
-        if let window = target.nativeWindow {
-            applyNative(placement, to: window, in: visibleFrame)
-            return
-        } else if let window = target.accessibilityWindow {
-            guard isAccessibilityTrusted else { return }
-            let adjustment = WindowLayoutAccessibilityAdjustment(
-                readSize: { self.size(of: window) },
-                setSize: { self.setSize($0, on: window) },
-                setPosition: { self.setPosition($0, on: window, using: screen) },
-                readOrigin: { target.frame?.origin }
+
+        let bounds = WindowLayoutScreenArea.visibleFrame(for: screen)
+        guard !bounds.isEmpty, let driver = Self.driver(for: target) else { return }
+        let goal = placement.frame(in: bounds)
+        if case let .native(setFrame) = driver, target.layoutFrame != nil {
+            setFrame(goal)
+        }
+
+        pendingLayout = Task { @MainActor [weak self] in
+            var initial: CGRect?
+            var actual: CGRect?
+            let engine = WindowLayoutEngine(
+                readFrame: {
+                    actual = target.layoutFrame
+                    if initial == nil {
+                        initial = actual
+                    }
+                    return actual
+                },
+                driver: driver,
+                isCurrent: { Self.mouseDownCount == mouseDowns && NSScreen.screens.contains(screen) }
             )
-            switch adjustment.apply(placement, in: visibleFrame, supportsResizing: target.supportsResizing) {
-            case .applied:
+            let result = await engine.apply(placement, in: bounds)
+            guard let self, !Task.isCancelled else { return }
+            pendingLayout = nil
+            JarvisLog.info(category: .window, event: "windowLayout.completed", fields: [
+                "placement": placement.rawValue, "result": result.rawValue,
+                "native": String(target.nativeWindow != nil), "expected": NSStringFromRect(goal),
+                "initial": initial.map(NSStringFromRect) ?? "unavailable",
+                "actual": actual.map(NSStringFromRect) ?? "unavailable"
+            ])
+            switch result {
+            case .applied, .cancelled:
                 break
             case .constrained:
-                statusHandler("窗口已移动，尺寸受应用限制")
+                statusHandler("窗口已对齐，未达到预设尺寸")
             case .failed:
-                statusHandler(JarvisFeedbackCopy.windowNotResizable)
+                statusHandler("未能确认窗口已按预设布局")
             }
-        } else {
-            return
         }
     }
 
-    private func applyNative(_ placement: WindowSnapPlacement, to window: NSWindow, in visibleFrame: CGRect) {
-        let frame = placement.frame(in: visibleFrame)
-        if !JarvisMainWindowController.applyWindowLayoutFrame(frame, to: window) {
-            window.setFrame(frame, display: true)
+    private static var mouseDownCount: UInt32 {
+        CGEventSource.counterForEventType(.combinedSessionState, eventType: .leftMouseDown)
+    }
+
+    private static func driver(for target: WindowDragTarget) -> WindowLayoutEngine.Driver? {
+        if let window = target.nativeWindow {
+            return .native { frame in
+                if !JarvisMainWindowController.applyWindowLayoutFrame(frame, to: window) {
+                    window.setFrame(frame, display: true, animate: false)
+                }
+            }
         }
-        if abs(window.frame.width - frame.width) > 1 || abs(window.frame.height - frame.height) > 1 {
-            window.setFrameOrigin(placement.frame(preserving: window.frame.size, in: visibleFrame).origin)
-            statusHandler("窗口已移动，尺寸受应用限制")
+        guard let window = target.accessibilityWindow else { return nil }
+        let resize: (CGSize) -> Bool = { size in
+            var size = size
+            guard let value = AXValueCreate(.cgSize, &size) else { return false }
+            return AXUIElementSetAttributeValue(window, kAXSizeAttribute as CFString, value) == .success
         }
-    }
-
-    private func size(of window: AXUIElement) -> CGSize? {
-        var value: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(window, kAXSizeAttribute as CFString, &value) == .success,
-              let value, CFGetTypeID(value) == AXValueGetTypeID()
-        else { return nil }
-        var size = CGSize.zero
-        guard AXValueGetValue(unsafeDowncast(value, to: AXValue.self), .cgSize, &size) else { return nil }
-        return size
-    }
-
-    private func setSize(_ size: CGSize, on window: AXUIElement) -> Bool {
-        var size = size
-        guard let value = AXValueCreate(.cgSize, &size) else { return false }
-        return AXUIElementSetAttributeValue(window, kAXSizeAttribute as CFString, value) == .success
-    }
-
-    private func setPosition(_ frame: NSRect, on window: AXUIElement, using screen: NSScreen) -> Bool {
-        var point = CGPoint(x: frame.minX, y: accessibilityY(for: frame, on: screen))
-        guard let value = AXValueCreate(.cgPoint, &point) else { return false }
-        return AXUIElementSetAttributeValue(window, kAXPositionAttribute as CFString, value) == .success
-    }
-
-    private func accessibilityFrame(for screen: NSScreen) -> CGRect {
-        guard let displayID = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID else {
-            let desktopTop = NSScreen.screens.first?.frame.maxY ?? screen.frame.maxY
-            return CGRect(
-                x: screen.frame.minX,
-                y: desktopTop - screen.frame.maxY,
-                width: screen.frame.width,
-                height: screen.frame.height
-            )
-        }
-        return CGDisplayBounds(displayID)
-    }
-
-    private func accessibilityY(for frame: NSRect, on screen: NSScreen) -> CGFloat {
-        let fullFrame = accessibilityFrame(for: screen)
-        let relativeMaxY = frame.maxY - screen.frame.minY
-        return fullFrame.minY + (screen.frame.height - relativeMaxY)
+        return .accessibility(move: { frame in
+            var point = WindowLayoutCoordinates.flipped(
+                frame, primaryDisplayTop: NSScreen.screens.first?.frame.maxY ?? 0
+            ).origin
+            guard let value = AXValueCreate(.cgPoint, &point) else { return false }
+            return AXUIElementSetAttributeValue(window, kAXPositionAttribute as CFString, value) == .success
+        }, resize: target.supportsResizing ? resize : nil)
     }
 }

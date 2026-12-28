@@ -65,6 +65,18 @@ final class WindowDragTarget {
         return .ready
     }
 
+    /// During layout, read position and size from the same captured window.
+    /// WindowServer can still be reporting the frame from the previous drag.
+    var layoutFrame: CGRect? {
+        if let nativeWindow {
+            guard nativeWindow.isVisible, !nativeWindow.isMiniaturized,
+                  !nativeWindow.styleMask.contains(.fullScreen) else { return nil }
+            return nativeWindow.frame
+        }
+        guard application?.isTerminated == false, let accessibilityWindow else { return nil }
+        return Self.accessibilityFrame(accessibilityWindow).map(Self.appKitRect)
+    }
+
     var frame: CGRect? {
         if let window = nativeWindow {
             guard window.isVisible, !window.isMiniaturized, !window.styleMask.contains(.fullScreen) else { return nil }
@@ -284,10 +296,25 @@ final class WindowDragTarget {
     }
 
     private static func accessibilityFrame(_ window: AXUIElement) -> CGRect? {
-        guard let position = attribute(kAXPositionAttribute, of: window),
-              let size = attribute(kAXSizeAttribute, of: window),
-              CFGetTypeID(position) == AXValueGetTypeID(), CFGetTypeID(size) == AXValueGetTypeID()
-        else { return nil }
+        // Ask for a single snapshot so a resize between two AX round trips
+        // cannot combine the previous position with the new size.
+        let names = [kAXPositionAttribute, kAXSizeAttribute, kAXMinimizedAttribute, "AXFullScreen"]
+        var values: CFArray?
+        let position: CFTypeRef
+        let size: CFTypeRef
+        if AXUIElementCopyMultipleAttributeValues(window, names as CFArray, [], &values) == .success,
+           let snapshot = values as? [AnyObject], snapshot.count == names.count
+        {
+            guard snapshot[2] as? Bool != true, snapshot[3] as? Bool != true else { return nil }
+            position = snapshot[0]
+            size = snapshot[1]
+        } else {
+            guard let origin = attribute(kAXPositionAttribute, of: window),
+                  let dimensions = attribute(kAXSizeAttribute, of: window) else { return nil }
+            position = origin
+            size = dimensions
+        }
+        guard CFGetTypeID(position) == AXValueGetTypeID(), CFGetTypeID(size) == AXValueGetTypeID() else { return nil }
         var point = CGPoint.zero
         var dimensions = CGSize.zero
         guard AXValueGetValue(unsafeDowncast(position, to: AXValue.self), .cgPoint, &point),

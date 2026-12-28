@@ -1,8 +1,23 @@
 import AppKit
 
 @MainActor
-private final class FixtureDelegate: NSObject, NSApplicationDelegate {
-    func applicationShouldTerminateAfterLastWindowClosed(_: NSApplication) -> Bool { true }
+private final class FixtureDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
+    var manualFrame: CGRect?
+
+    /// Simulate an app restoring the last user size shortly after accepting an AX resize.
+    func windowDidResize(_ notification: Notification) {
+        guard let window = notification.object as? NSWindow,
+              let manualFrame, window.frame.size != manualFrame.size else { return }
+        self.manualFrame = nil
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(100))
+            window.setFrame(manualFrame, display: true)
+        }
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_: NSApplication) -> Bool {
+        true
+    }
 }
 
 /// Independent process for testing WindowServer discovery without AX permission.
@@ -15,9 +30,10 @@ struct WindowLayoutFixture {
         app.delegate = delegate
         app.setActivationPolicy(.regular)
         let window = NSWindow(
-            contentRect: CGRect(x: 260, y: 160, width: 640, height: 480),
+            contentRect: CGRect(x: 100, y: 90, width: 973, height: 709),
             styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false
         )
+        window.level = .floating
         window.title = "Jarvis 布局验证窗口"
         window.isReleasedWhenClosed = false
         window.isRestorable = false
@@ -28,6 +44,10 @@ struct WindowLayoutFixture {
         label.frame = CGRect(x: 40, y: 210, width: 560, height: 40)
         window.contentView?.addSubview(label)
         window.makeKeyAndOrderFront(nil)
+        if CommandLine.arguments.contains("--restore-once") {
+            delegate.manualFrame = window.frame
+            window.delegate = delegate
+        }
         app.activate(ignoringOtherApps: true)
         withExtendedLifetime(delegate) { app.run() }
     }
