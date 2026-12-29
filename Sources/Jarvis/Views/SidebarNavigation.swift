@@ -32,9 +32,13 @@ struct SidebarPress {
     private(set) var isDragging = false
     private(set) var translation: CGFloat = 0
 
+    var holdDeadline: Date {
+        start.addingTimeInterval(Self.holdDuration)
+    }
+
     mutating func update(at time: Date, translation movement: CGSize) {
         guard !isCancelled else { return }
-        if time.timeIntervalSince(start) >= Self.holdDuration {
+        if time >= holdDeadline {
             isDragging = true
         }
         if isDragging {
@@ -97,11 +101,11 @@ struct JarvisSidebarNavigation: View {
             }
         }
         .task(id: press?.start) {
-            guard let start = press?.start else { return }
-            let deadline = start.addingTimeInterval(SidebarPress.holdDuration)
-            try? await Task.sleep(for: .seconds(max(0, deadline.timeIntervalSinceNow)))
-            guard !Task.isCancelled, press?.start == start, press?.isDragging == false else { return }
-            press?.update(at: deadline, translation: .zero)
+            guard let active = press else { return }
+            // DragGesture timestamps can be uptime-based. Only compare them with other event times.
+            try? await Task.sleep(for: .seconds(SidebarPress.holdDuration))
+            guard !Task.isCancelled, press?.start == active.start, press?.isDragging == false else { return }
+            press?.update(at: active.holdDeadline, translation: .zero)
         }
     }
 
