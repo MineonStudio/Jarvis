@@ -299,6 +299,68 @@ final class WindowLayoutEngineTests: XCTestCase {
     }
 }
 
+extension WindowLayoutEngineTests {
+    func testAnimatedWindowDoesNotReceiveAnotherWriteUntilItsVisibleFrameCatchesUp() async {
+        let bounds = CGRect(x: 0, y: 77, width: 2560, height: 1333)
+        let cases: [(WindowSnapPlacement, CGRect)] = [
+            (.halfLeft, CGRect(x: 656, y: 205, width: 1586, height: 901)),
+            (.halfRight, CGRect(x: 245, y: 129, width: 2195, height: 1062))
+        ]
+        for (placement, initial) in cases {
+            var reported = initial
+            var visible = initial
+            var remaining = 0
+            let engine = WindowLayoutEngine(
+                readFrame: { reported },
+                driver: .accessibility(move: { next in
+                    XCTAssertEqual(visible, reported, "Move interrupted an animation")
+                    reported.origin = CGPoint(x: next.minX, y: next.maxY - reported.height)
+                    remaining = 10
+                    return true
+                }, resize: { size in
+                    XCTAssertEqual(visible, reported, "Resize interrupted an animation")
+                    reported = CGRect(x: visible.minX, y: visible.maxY - size.height, width: size.width, height: size.height)
+                    remaining = 10
+                    return true
+                }),
+                presentedFrame: { visible },
+                pause: { _ in
+                    if remaining > 0 {
+                        remaining -= 1
+                        if remaining == 0 {
+                            visible = reported
+                        }
+                    }
+                }
+            )
+            let result = await engine.apply(placement, in: bounds)
+            XCTAssertEqual(result, .applied)
+            XCTAssertEqual(visible, placement.frame(in: bounds))
+        }
+    }
+
+    func testStalledAnimationCannotClaimSuccessOrOverwriteUserDrag() async {
+        for takeOver in [false, true] {
+            let initial = CGRect(x: 400, y: 100, width: 1500, height: 800)
+            var reported = initial
+            var polls = 0
+            let engine = WindowLayoutEngine(
+                readFrame: { reported },
+                driver: .accessibility(move: { reported = $0; return true }, resize: { _ in
+                    XCTFail("The previous move is still in progress")
+                    return false
+                }),
+                presentedFrame: { initial },
+                isCurrent: { !takeOver || polls < 3 },
+                pause: { _ in polls += 1 }
+            )
+            let result = await engine.apply(.halfLeft, in: visibleFrame)
+            XCTAssertEqual(result, takeOver ? .cancelled : .failed)
+            XCTAssertLessThan(polls, 30)
+        }
+    }
+}
+
 @MainActor
 private protocol LayoutTestWindow: AnyObject {
     var frame: CGRect { get }

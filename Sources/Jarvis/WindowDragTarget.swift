@@ -214,7 +214,23 @@ final class WindowDragTarget {
         )
     }
 
-    private func serverFrame() -> CGRect? {
+    func representsSameWindow(as other: WindowDragTarget) -> Bool {
+        if let nativeWindow {
+            return nativeWindow === other.nativeWindow
+        }
+        if let accessibilityWindow, let otherWindow = other.accessibilityWindow {
+            return CFEqual(accessibilityWindow, otherWindow)
+        }
+        return windowID != nil && windowID == other.windowID && processIdentifier == other.processIdentifier
+    }
+
+    func isUnderPointer() -> Bool {
+        let pointer = NSEvent.mouseLocation
+        guard let windowID else { return frame?.insetBy(dx: -6, dy: -6).contains(pointer) == true }
+        return NSWindow.windowNumber(at: pointer, belowWindowWithWindowNumber: 0) == Int(windowID)
+    }
+
+    func serverFrame() -> CGRect? {
         guard let windowID,
               let info = (CGWindowListCopyWindowInfo(.optionIncludingWindow, windowID) as? [[String: Any]])?.first,
               let bounds = info[kCGWindowBounds as String] as? NSDictionary,

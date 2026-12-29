@@ -78,6 +78,33 @@ final class WindowLayoutPickerTests: XCTestCase {
         XCTAssertEqual(original.frame, WindowSnapPlacement.upperLeft.frame(in: WindowLayoutScreenArea.visibleFrame(for: screen)))
     }
 
+    func testOpeningPickerAndApplyingToSecondWindowKeepsFirstLayoutRunning() async throws {
+        let left = window()
+        let right = window()
+        defer { left.close(); right.close() }
+        let screen = try XCTUnwrap(NSScreen.main)
+        let controller = WindowLayoutController { XCTFail($0) }
+        let picker = WindowLayoutPickerController(layoutController: controller)
+        defer { picker.cancel() }
+        try controller.apply(.halfLeft, to: XCTUnwrap(WindowDragTarget.captureNativeWindow(left)), on: screen)
+        let first = try XCTUnwrap(controller.pendingLayout)
+        try picker.present(target: XCTUnwrap(WindowDragTarget.captureNativeWindow(right)), on: screen)
+        let geometry = try XCTUnwrap(picker.overlay.geometry)
+        let rect = geometry.localRect(for: .halfRight)
+        let pointer = CGPoint(x: geometry.frame.minX + rect.midX, y: geometry.frame.minY + rect.midY)
+        picker.mouseDown(at: pointer)
+        picker.mouseUp(at: pointer)
+        let second = try XCTUnwrap(controller.pendingLayout)
+        await first.value
+        await second.value
+        XCTAssertFalse(first.isCancelled)
+        XCTAssertFalse(second.isCancelled)
+        XCTAssertNil(controller.pendingLayout)
+        let bounds = WindowLayoutScreenArea.visibleFrame(for: screen)
+        XCTAssertEqual(left.frame, WindowSnapPlacement.halfLeft.frame(in: bounds))
+        XCTAssertEqual(right.frame, WindowSnapPlacement.halfRight.frame(in: bounds))
+    }
+
     func testCancellationAndMismatchedPressReleaseNeverChangeTheTarget() throws {
         let original = window()
         defer { original.close() }
