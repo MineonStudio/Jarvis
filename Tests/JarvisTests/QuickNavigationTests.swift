@@ -38,7 +38,8 @@ final class QuickNavigationTests: XCTestCase {
     }
 
     func testSidebarHoldLiftsBeforeMovingAndTracksVerticalDistance() {
-        let start = Date(timeIntervalSinceReferenceDate: 0)
+        // At this uptime, subtracting start from the deadline rounds below 0.35.
+        let start = Date(timeIntervalSinceReferenceDate: 430_000)
         var press = SidebarPress(item: .entertainment, start: start)
         press.update(at: start.addingTimeInterval(0.35), translation: .zero)
         XCTAssertTrue(press.isDragging)
