@@ -5,6 +5,7 @@ import SwiftUI
 struct TransferConnectionPanel: View {
     @ObservedObject var store: ShareStore
     @State private var useIP = false
+    @State private var copyFeedback: UUID?
 
     private var displayedAddress: String {
         useIP ? store.directAddress : store.address
@@ -34,6 +35,12 @@ struct TransferConnectionPanel: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         }
+        .task(id: copyFeedback) {
+            guard copyFeedback != nil else { return }
+            do { try await Task.sleep(for: .seconds(1.6)) } catch { return }
+            copyFeedback = nil
+        }
+        .onChange(of: displayedAddress) { _, _ in copyFeedback = nil }
         .onChange(of: store.running) { _, _ in useIP = false }
     }
 
@@ -69,7 +76,7 @@ struct TransferConnectionPanel: View {
                 }
                 .textSelection(.enabled)
                 .contextMenu {
-                    Button("复制链接") { copyLink(displayedAddress) }
+                    Button(copyFeedback == nil ? "复制链接" : "已复制 ✓") { copyLink(displayedAddress) }
                     if store.address != store.directAddress {
                         Button(useIP ? "复制本地域名链接" : "复制 IP 链接") {
                             copyLink(useIP ? store.address : store.directAddress)
@@ -122,7 +129,9 @@ struct TransferConnectionPanel: View {
 
     private func copyLink(_ address: String) {
         NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(address, forType: .string)
+        if NSPasteboard.general.setString(address, forType: .string) {
+            copyFeedback = UUID()
+        }
     }
 
     private var sharingStatus: some View {

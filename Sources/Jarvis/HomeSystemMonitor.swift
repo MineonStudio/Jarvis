@@ -44,6 +44,10 @@ final class HomeSystemMonitor {
         }
     }
 
+    // Keep missing readings as gaps, never as zero or a carried-over rate.
+    static let historyLimit = 30
+    private(set) var history: [HomeSystemSnapshot] = []
+
     let deviceName = Host.current().localizedName ?? "我的 Mac"
     var macInfo = HomeMacSystemInfo.fallback
 
@@ -75,6 +79,13 @@ final class HomeSystemMonitor {
     }
 
     func record(_ next: HomeSystemSnapshot, isBaseline: Bool = false) {
+        if isBaseline {
+            history.removeAll(keepingCapacity: true)
+        }
+        history.append(next)
+        if history.count > Self.historyLimit {
+            history.removeFirst()
+        }
         var displayed = next
         if isBaseline {
             // Re-entering Home resets counter baselines to avoid averaging

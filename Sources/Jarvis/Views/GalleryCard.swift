@@ -5,6 +5,7 @@ struct GalleryCard<Preview: View, HoverContent: View>: View {
     let size: CGSize
     let isSelected: Bool
     var enablesHoverZoom = true
+    var showsSelectionBadge = true
     let onClick: (Int) -> Void
     @ViewBuilder let preview: () -> Preview
     @ViewBuilder let hoverContent: () -> HoverContent
@@ -17,7 +18,7 @@ struct GalleryCard<Preview: View, HoverContent: View>: View {
     }
 
     var body: some View {
-        let showsAccentBorder = isHovered || isSelected
+        let showsAccentBorder = isSelected || isHovered
         preview()
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .scaleEffect(
@@ -39,9 +40,20 @@ struct GalleryCard<Preview: View, HoverContent: View>: View {
             .overlay {
                 shape.strokeBorder(
                     showsAccentBorder ? Color.jarvisAccent : Color.primary.opacity(0.12),
-                    lineWidth: showsAccentBorder ? 2 : 1
+                    lineWidth: isSelected ? 2.5 : 1
                 )
                 .allowsHitTesting(false)
+            }
+            .overlay(alignment: .topTrailing) {
+                if isSelected, showsSelectionBadge {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 19, weight: .semibold))
+                        .foregroundStyle(.white, Color.jarvisAccent)
+                        .background(.white, in: Circle())
+                        .padding(8)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
             }
             .animation(JarvisMotion.animation(.easeOut(duration: 0.12), reduceMotion: reduceMotion), value: isSelected)
             .clipShape(shape)

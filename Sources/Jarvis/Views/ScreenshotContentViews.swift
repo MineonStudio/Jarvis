@@ -18,6 +18,11 @@ struct ScreenshotView: View {
             },
             trailingToolbar: {
                 ToolbarSpacer(.fixed, placement: .automatic)
+                JarvisToolbarAction(
+                    id: "screenshot.create", title: "新建截图",
+                    isEnabled: !app.isCapturing, action: app.captureScreenshot
+                )
+                ToolbarSpacer(.fixed, placement: .automatic)
                 ToolbarItem(id: "screenshot.grid-zoom", placement: .automatic) {
                     HistoryGridZoomControl(selection: $gridZoom)
                 }
@@ -242,8 +247,9 @@ struct ScreenshotHistorySection: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: HistoryGridMetrics.historyFilterToGridSpacing) {
-            if filteredItems.isEmpty {
+        let items = filteredItems
+        VStack(alignment: .leading, spacing: 0) {
+            if items.isEmpty {
                 JarvisEmptyState(
                     icon: "photo.on.rectangle",
                     title: emptyTitle,
@@ -252,7 +258,7 @@ struct ScreenshotHistorySection: View {
                 .transition(JarvisMotion.contentTransition(reduceMotion: reduceMotion))
             } else {
                 FixedRatioGallery(
-                    items: filteredItems, availableWidth: availableWidth, targetWidth: gridZoom.cardWidth,
+                    items: items, availableWidth: availableWidth, targetWidth: gridZoom.cardWidth,
                     card: { item, size in
                         ScreenshotHistoryCard(
                             item: item,
@@ -279,7 +285,12 @@ struct ScreenshotHistorySection: View {
                 )
             }
         }
-        .onChange(of: filteredItems.map(\.id)) { _, ids in selection.retain(ids.contains) }
+        .galleryKeys(selection: $selection) { id in
+            if let item = items.first(where: { $0.id == id }) {
+                app.showScreenshotHistoryPreview(item)
+            }
+        }
+        .onChange(of: items.map(\.id)) { _, ids in selection.retain(ids.contains) }
         .animation(
             JarvisMotion.animation(JarvisMotion.content, reduceMotion: reduceMotion),
             value: selectedTimeFilter

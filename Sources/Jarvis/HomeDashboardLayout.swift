@@ -1,25 +1,22 @@
 import Foundation
 
-/// Keep all nine panels visible. Very small windows use a proportionally
+/// Keep all dashboard content visible. Very small windows use a proportionally
 /// scaled canvas rather than hiding panels or adding a page scroll view.
 /// Monitoring cards use content-sized heights, independent of window height.
-/// The overview and ranking rows share the remaining vertical space.
+/// Keep the greeting and calendar within a comfortable range on large displays.
 struct HomeDashboardLayout {
     let scale: CGFloat
     let canvas: CGSize
 
-    static let headerHeight: CGFloat = 60
     static let topPadding: CGFloat = 16
-    static let bottomPadding: CGFloat = 8
+    static let bottomPadding: CGFloat = 16
     static let horizontalPadding: CGFloat = 16
-    static let rowSpacing: CGFloat = 10
-    /// Vertical space taken by the three 10pt gaps between the four bands.
-    static let bandSpacing: CGFloat = rowSpacing * 3
+    static let rowSpacing: CGFloat = 12
+    static let bandSpacing: CGFloat = rowSpacing * 2
     /// 28pt insets + 16pt title + 10pt gap + 48pt readings, rounded up.
     static let metricsHeight: CGFloat = 104
-    // Only a visible thermal advisory needs another gap and two text lines.
+    /// Only a visible thermal advisory needs another gap and two text lines.
     static let metricsGuidanceHeight: CGFloat = 136
-    static let rankingShare: CGFloat = 0.19
     /// A date cell is about 39pt. Taller week rows only open empty gaps.
     static let calendarPreferredRowHeight: CGFloat = 52
 
@@ -30,14 +27,18 @@ struct HomeDashboardLayout {
 
     static func bands(contentHeight: CGFloat, showsThermalGuidance: Bool = false) -> HomeDashboardBands {
         let metrics = showsThermalGuidance ? metricsGuidanceHeight : metricsHeight
-        let ranking = max(0, contentHeight * rankingShare)
-        let overview = max(0, contentHeight - headerHeight - metrics - ranking - bandSpacing)
-        return HomeDashboardBands(header: headerHeight, metrics: metrics, overview: overview, ranking: ranking)
+        let extra = max(0, contentHeight - 588)
+        let headerHeight = min(248, 100 + extra * 0.46)
+        let overview = max(0, contentHeight - headerHeight - metrics - bandSpacing)
+        return HomeDashboardBands(header: headerHeight, metrics: metrics, overview: overview)
     }
 
-    static func calendarRowHeight(availableHeight: CGFloat, weeks: Int) -> CGFloat {
-        let count = CGFloat(max(weeks, 1))
-        return min(calendarPreferredRowHeight, max(1, availableHeight / count))
+    /// November 2026 spans six Monday-first weeks, December spans five.
+    /// Keep controls and date positions independent of the displayed month.
+    static let calendarWeeks = 6
+
+    static func calendarRowHeight(availableHeight: CGFloat) -> CGFloat {
+        min(calendarPreferredRowHeight, max(1, availableHeight / CGFloat(calendarWeeks)))
     }
 }
 
@@ -45,5 +46,4 @@ struct HomeDashboardBands: Equatable {
     let header: CGFloat
     let metrics: CGFloat
     let overview: CGFloat
-    let ranking: CGFloat
 }

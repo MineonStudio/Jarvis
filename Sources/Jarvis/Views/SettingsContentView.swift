@@ -89,14 +89,8 @@ struct SettingsView: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            JarvisSidebarNavigation(
-                topItems: SettingsSection.allCases,
-                selection: $selection,
-                title: { $0.title },
-                icon: { $0.icon },
-                showsHeader: false
-            )
-            .frame(width: JarvisMetrics.sidebarWidth)
+            SettingsNavigation(selection: $selection)
+                .frame(width: JarvisMetrics.sidebarWidth)
             // Keep the one-point slot. The visible line is drawn above so it
             // can reach the title bar, matching the sidebar split divider.
             Color.clear
@@ -104,12 +98,16 @@ struct SettingsView: View {
                 .accessibilityHidden(true)
             ScrollView {
                 VStack(alignment: .leading, spacing: JarvisSpacing.sectionGap) {
+                    Text(selection.title)
+                        .font(SettingsTypography.pageTitle)
+                        .accessibilityAddTraits(.isHeader)
                     detailContent
                 }
                 .frame(maxWidth: SettingsLayout.contentMaxWidth, alignment: .leading)
                 .frame(maxWidth: .infinity, alignment: .center)
                 .padding(JarvisMetrics.pageInset)
             }
+            .id(selection)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color.jarvisBackground)
             .environment(\.jarvisFlatControls, true)
@@ -148,9 +146,15 @@ struct SettingsView: View {
     private var detailContent: some View {
         switch selection {
         case .general:
-            launchAtLoginSettingsCard
-            NotificationSettingsCard()
-            WindowDragLayoutSettingsCard()
+            SettingsContentPanel {
+                VStack(spacing: 14) {
+                    launchAtLoginToggle
+                    Divider()
+                    NotificationSettingsToggle()
+                    Divider()
+                    WindowDragLayoutToggle()
+                }
+            }
             ScreenshotLanguagePackSettingsCard()
             onboardingSettingsCard
         case .permissions:
@@ -283,20 +287,18 @@ struct SettingsView: View {
         }
     }
 
-    private var launchAtLoginSettingsCard: some View {
-        SettingsContentPanel {
-            HStack(spacing: JarvisSpacing.groupGap) {
-                Toggle("开机自启", isOn: Binding(
-                    get: { app.launchAtLoginEnabled },
-                    set: { app.updateLaunchAtLogin($0) }
-                ))
-                .font(SettingsTypography.itemTitle)
-                .jarvisSwitchAccent()
-                .animation(
-                    JarvisMotion.animation(JarvisMotion.selection, reduceMotion: reduceMotion),
-                    value: app.launchAtLoginEnabled
-                )
-            }
+    private var launchAtLoginToggle: some View {
+        HStack(spacing: JarvisSpacing.groupGap) {
+            Toggle("开机自启", isOn: Binding(
+                get: { app.launchAtLoginEnabled },
+                set: { app.updateLaunchAtLogin($0) }
+            ))
+            .font(SettingsTypography.itemTitle)
+            .jarvisSwitchAccent()
+            .animation(
+                JarvisMotion.animation(JarvisMotion.selection, reduceMotion: reduceMotion),
+                value: app.launchAtLoginEnabled
+            )
         }
     }
 

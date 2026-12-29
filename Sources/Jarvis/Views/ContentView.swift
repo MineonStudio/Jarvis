@@ -6,30 +6,18 @@ struct ContentView: View {
     static let homePointerCoordinateSpace = "jarvis.main-window"
 
     @Environment(AppModel.self) private var app
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var loadedSection: AppSection
+    @State private var isSearching = false
     @State private var settingsSelection: SettingsSection = .general
     @State private var homePointerTracker = JarvisHomePointerTracker()
     @State private var homeMonitor = HomeSystemMonitor()
 
-    init(initialSection: AppSection) {
-        _loadedSection = State(initialValue: initialSection)
-    }
-
     var body: some View {
         NavigationSplitView(columnVisibility: .constant(.all)) {
-            JarvisSidebarNavigation(
-                topItems: topNavigationItems,
-                bottomItems: bottomNavigationItems,
-                selection: selectedSectionBinding,
-                title: { $0.navigationTitle },
-                icon: { $0.icon },
-                footerTitle: "设置",
-                footerIcon: "gearshape",
-                footerIsSelected: app.selectedSection == .settings,
-                footerAction: { selectSection(.settings) },
-                showsHeader: false
-            )
+            JarvisSidebarNavigation(selection: selectedSectionBinding) {
+                if app.taskPermissionPrompt == nil {
+                    isSearching = true
+                }
+            }
             // Track the page below the toolbar. A tracker on the entire
             // NavigationSplitView also covers AppKit's native window buttons.
             .onContinuousHover(
@@ -44,8 +32,8 @@ struct ContentView: View {
                 max: JarvisMetrics.sidebarMaximumWidth
             )
         } detail: {
-            loadedSectionView
-                .id(loadedSection)
+            detailView
+                .id(app.selectedSection)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(Color.jarvisBackground)
                 .onContinuousHover(
@@ -55,15 +43,21 @@ struct ContentView: View {
         }
         .background(Color.jarvisBackground.ignoresSafeArea())
         .toolbarVisibility(.visible, for: .windowToolbar)
-        .toolbarBackgroundVisibility(loadedSection == .home ? .hidden : .automatic, for: .windowToolbar)
+        .toolbarBackgroundVisibility(app.selectedSection == .home ? .hidden : .automatic, for: .windowToolbar)
         .tint(app.accentColorPreference.resolvedColor)
         .coordinateSpace(name: Self.homePointerCoordinateSpace)
-        .onChange(of: loadedSection) { _, section in
-            if section != .home {
-                homePointerTracker.location = nil
+        .sheet(isPresented: $isSearching) {
+            QuickNavigationView(recentTools: app.toolUsage.recentTools) { destination in
+                if let settings = destination.settings {
+                    settingsSelection = settings
+                }
+                selectSection(destination.section)
             }
         }
         .onChange(of: app.selectedSection) { previous, next in
+            if next != .home {
+                homePointerTracker.location = nil
+            }
             if previous == .settings, next != .settings, app.taskPermissionPrompt?.presentation == .settingsPage {
                 app.dismissTaskPermissionPrompt()
             }
@@ -72,28 +66,10 @@ struct ContentView: View {
         .onChange(of: app.pendingSettingsSection) { _, _ in
             applyPendingSettingsSection()
         }
-        .task(id: navigationTargetID) {
-            let nextSection = app.selectedSection
-            guard nextSection != loadedSection else { return }
-
-            // Web pages start loading with the click. Other modules wait for
-            // the sidebar indicator to finish before their hierarchy mounts.
-            if !reduceMotion, !nextSection.loadsWebPageImmediately {
-                do {
-                    try await Task.sleep(nanoseconds: 180_000_000)
-                } catch {
-                    return
-                }
-            }
-            guard !Task.isCancelled, nextSection == app.selectedSection else { return }
-            // The sidebar indicator has settled. Replace the page in one
-            // transaction so old and new module hierarchies never overlap.
-            loadedSection = nextSection
-        }
     }
 
     private func updateHomePointer(_ phase: HoverPhase) {
-        guard loadedSection == .home else { return }
+        guard app.selectedSection == .home else { return }
         switch phase {
         case let .active(location): homePointerTracker.location = location
         case .ended: homePointerTracker.location = nil
@@ -117,41 +93,9 @@ struct ContentView: View {
         Binding(get: { app.selectedSection }, set: { selectSection($0) })
     }
 
-    private var topNavigationItems: [AppSection] {
-        [
-            .home,
-            .aiConversation,
-            .skill(.screenshot),
-            .skill(.screenRecording),
-            .skill(.clipboard),
-            .skill(.meetingNotes),
-            .skill(.resume),
-            .skill(.lanTransfer)
-        ]
-    }
-
-    private var bottomNavigationItems: [AppSection] {
-        [.skill(.wallpaper), .entertainment]
-    }
-
-    private var navigationTargetID: String {
-        switch app.selectedSection {
-        case .home:
-            "home"
-        case let .skill(skill):
-            "skill|\(skill.id)"
-        case .aiConversation:
-            "ai-conversation|\(app.selectedAIProvider.id)"
-        case .entertainment:
-            "entertainment|\(app.selectedEntertainmentPlatform.id)"
-        case .settings:
-            "settings"
-        }
-    }
-
     @ViewBuilder
     private var detailView: some View {
-        switch loadedSection {
+        switch app.selectedSection {
         case .home: JarvisHomeView(pointerTracker: homePointerTracker, monitor: homeMonitor)
         case .aiConversation: AIConversationView()
         case .entertainment: EntertainmentView()
@@ -165,11 +109,6 @@ struct ContentView: View {
         case .skill(.meetingNotes): MeetingView()
         case .skill(.lanTransfer): LANTransferModuleView()
         }
-    }
-
-    private var loadedSectionView: some View {
-        detailView
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 

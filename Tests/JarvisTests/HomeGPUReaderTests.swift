@@ -34,4 +34,19 @@ final class HomeGPUReaderTests: XCTestCase {
         monitor.record(HomeSystemSnapshot(), isBaseline: true)
         XCTAssertNil(monitor.snapshot.gpu, "GPU 无需等待差值采样，读取失败应显示不可用")
     }
+
+    func testUsageHistoryIsBoundedAndRestartsWithoutCarryingOverRates() {
+        let monitor = HomeSystemMonitor()
+        for i in 0 ..< 35 {
+            monitor.record(HomeSystemSnapshot(cpu: 0.2, gpu: Double(i) / 100))
+        }
+        XCTAssertEqual(monitor.history.count, 30)
+        XCTAssertEqual(monitor.history.first?.gpu, 0.05)
+        monitor.record(HomeSystemSnapshot(gpu: 0.7), isBaseline: true)
+        XCTAssertEqual(monitor.history.count, 1)
+        XCTAssertNil(monitor.history.first?.cpu)
+        XCTAssertEqual(monitor.history.first?.gpu, 0.7)
+        monitor.record(HomeSystemSnapshot())
+        XCTAssertNil(monitor.history.last?.gpu)
+    }
 }

@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Match the AI provider picker's 36pt surface and navigation placement.
 /// Native toolbar backgrounds add their own leading margin; owning this
-/// surface keeps text buttons aligned with the app's grouped pickers.
+/// surface keeps buttons aligned with the app's grouped pickers.
 struct JarvisLeadingToolbarItem<Content: View>: ToolbarContent {
     let id: String
     var alignment: HistoryToolbarAlignment?
@@ -50,5 +50,32 @@ struct JarvisLeadingToolbarSurface<Content: View>: ToolbarContent {
         JarvisToolbarSurface(id: id, placement: .navigation) {
             content.padding(.leading, JarvisToolbarMetrics.leadingAdjustment)
         }
+    }
+}
+
+/// Keep each action in a separate toolbar item so AppKit exposes its own label.
+struct JarvisToolbarAction: ToolbarContent {
+    let id: String
+    let title: String
+    var isEnabled = true
+    let action: () -> Void
+
+    var body: some ToolbarContent {
+        ToolbarItem(id: id, placement: .automatic) {
+            JarvisToolbarTextButton(title: title, isEnabled: isEnabled, action: action)
+        }
+    }
+}
+
+struct JarvisToolbarTextButton: View {
+    let title: String
+    var isEnabled = true
+    let action: () -> Void
+
+    var body: some View {
+        Button(title, action: action)
+            .buttonStyle(JarvisToolbarButtonStyle())
+            .disabled(!isEnabled)
+            .opacity(isEnabled ? 1 : 0.38)
     }
 }

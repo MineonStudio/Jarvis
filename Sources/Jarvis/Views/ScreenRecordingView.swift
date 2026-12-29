@@ -35,6 +35,11 @@ struct ScreenRecordingView: View {
             },
             trailingToolbar: {
                 ToolbarSpacer(.fixed, placement: .automatic)
+                JarvisToolbarAction(
+                    id: "screen-recording.create", title: "新建录制",
+                    isEnabled: !recorder.isActive, action: { recorder.present() }
+                )
+                ToolbarSpacer(.fixed, placement: .automatic)
                 ToolbarItem(id: "screen-recording.grid-zoom", placement: .automatic) {
                     HistoryGridZoomControl(selection: $gridZoom)
                 }
@@ -141,14 +146,16 @@ struct ScreenRecordingView: View {
                     .padding(.leading, toolbarAlignment.leadingInset)
                     .padding(.trailing, toolbarAlignment.trailingInset)
             }
+            let hasHistory = recorder.records.contains { $0.completed }
             if filteredRecords.isEmpty {
-                ContentUnavailableView {
-                    Label(selectedTimeFilter == .all ? "屏幕录制" : "没有匹配的录制", systemImage: "record.circle")
-                } description: {
-                    Text(selectedTimeFilter == .all ? "录制整个屏幕、指定窗口，或自定义区域。" : "尝试更改时间筛选。")
-                } actions: {
-                    Button("新建录制") { recorder.present() }.buttonStyle(JarvisPrimaryButtonStyle()).disabled(recorder.isActive)
-                }.frame(maxWidth: .infinity, maxHeight: .infinity)
+                JarvisEmptyState(
+                    icon: hasHistory ? "calendar" : "video",
+                    title: hasHistory ? "这段时间没有录屏" : "还没有录屏",
+                    message: hasHistory ? "选择“全部时间”即可查看所有录屏。" : "点击顶部的「新建录制」选择录制范围，完成后可在这里回看。"
+                )
+                .padding(.leading, toolbarAlignment.leadingInset)
+                .padding(.trailing, toolbarAlignment.trailingInset)
+                Spacer(minLength: 0)
             } else {
                 historyGrid
                     .transition(JarvisMotion.contentTransition(reduceMotion: reduceMotion))
@@ -204,7 +211,8 @@ struct ScreenRecordingView: View {
                 selection.clear()
                 return hadSelection ? .handled : .ignored
             }
-            .onKeyPress(.return) {
+            .onKeyPress(keys: [.return, .space]) { key in
+                guard key.modifiers.isEmpty else { return .ignored }
                 guard let selectedRecord, selectedRecord.exists else { return .ignored }
                 open(selectedRecord)
                 return .handled

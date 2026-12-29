@@ -12,6 +12,7 @@ struct ResumeContentView: View {
     @State private var selectedTemplateCategory: ResumeTemplateCategory = .all
     @State private var templateGridZoom: HistoryGridZoomLevel = .regular
     @State private var previewScale: CGFloat = 1.0
+    @State private var pendingImport: ResumeDocument?
     @State private var isNewResumeConfirmationPresented = false
     @FocusState private var isFilenameFocused: Bool
 
@@ -28,6 +29,11 @@ struct ResumeContentView: View {
             },
             trailingToolbar: {
                 if workspace.needsTemplateSelection {
+                    JarvisToolbarAction(
+                        id: "resume.template-import",
+                        title: "导入简历", action: importJSON
+                    )
+                    ToolbarSpacer(.fixed, placement: .automatic)
                     ToolbarItem(id: "resume.template-grid-zoom", placement: .automatic) {
                         HistoryGridZoomControl(selection: $templateGridZoom)
                     }
@@ -61,6 +67,20 @@ struct ResumeContentView: View {
             DispatchQueue.main.async {
                 finishFilenameEditing()
             }
+        }
+        .confirmationDialog(
+            "用导入的简历替换当前内容？",
+            isPresented: Binding(get: { pendingImport != nil }, set: {
+                if !$0 {
+                    pendingImport = nil
+                }
+            }),
+            titleVisibility: .visible, presenting: pendingImport
+        ) { document in
+            Button("替换当前简历", role: .destructive) { applyImport(document) }
+            Button("取消", role: .cancel) {}
+        } message: { _ in
+            Text("未保存的修改会丢失。可以取消，先导出当前简历。")
         }
         .confirmationDialog(
             "当前简历尚未保存",
@@ -171,25 +191,11 @@ private extension ResumeContentView {
         }
         ToolbarSpacer(.fixed, placement: .automatic)
 
-        ToolbarItem(id: "resume.new", placement: .automatic) {
-            Button("新建简历") {
-                requestNewResume()
-            }
-            .buttonStyle(JarvisToolbarButtonStyle.menu())
+        JarvisToolbarAction(id: "resume.new", title: "新建简历", action: requestNewResume)
+        JarvisToolbarAction(id: "resume.import", title: "导入简历") {
+            finishFilenameEditing()
+            importJSON()
         }
-        ToolbarSpacer(.fixed, placement: .automatic)
-
-        ToolbarItem(id: "resume.import", placement: .automatic) {
-            Button {
-                finishFilenameEditing()
-                importJSON()
-            } label: {
-                Text("导入简历")
-            }
-            .buttonStyle(JarvisToolbarButtonStyle.menu())
-        }
-        ToolbarSpacer(.fixed, placement: .automatic)
-
         ToolbarItem(id: "resume.export", placement: .automatic) {
             JarvisDropdownMenu(
                 title: "导出简历",
@@ -198,8 +204,6 @@ private extension ResumeContentView {
                 },
                 accessibilityLabel: "导出简历",
                 help: "选择 PDF、Markdown 或 JSON",
-                showsChevron: false,
-                usesLiquidGlass: false,
                 onSelect: { rawValue in
                     guard let format = ResumeExportFormat(rawValue: rawValue) else { return }
                     finishFilenameEditing()
@@ -210,11 +214,18 @@ private extension ResumeContentView {
     }
 
     var resumeDocumentSizeToolbar: some View {
-        Text("A4  210 × 297 mm")
-            .font(JarvisTypography.caption)
-            .foregroundStyle(Color.jarvisTextSecondary)
-            .fixedSize(horizontal: true, vertical: false)
-            .accessibilityLabel("文稿大小 A4，210 × 297 毫米")
+        Button {
+            setPreviewScalePercentage(100)
+        } label: {
+            Text("A4  ·  \(previewScalePercentage)%")
+                .monospacedDigit()
+        }
+        .buttonStyle(.plain)
+        .help("A4 · 210 × 297 mm · 点按恢复 100%")
+        .font(JarvisTypography.caption)
+        .foregroundStyle(Color.jarvisTextSecondary)
+        .fixedSize(horizontal: true, vertical: false)
+        .accessibilityLabel("预览比例 \(previewScalePercentage)%，恢复原始大小")
     }
 
     var resumeZoomToolbar: some View {
@@ -402,6 +413,14 @@ private extension ResumeContentView {
         }
     }
 
+    func applyImport(_ document: ResumeDocument) {
+        workspace.replace(with: document)
+        expandedSection = .basicInfo
+        selectedProjectID = document.projects.first?.id
+        selectedBulletIndex = 0
+        app.showToast(JarvisFeedbackCopy.opened)
+    }
+
     func importJSON() {
         let panel = NSOpenPanel()
         panel.canChooseFiles = true
@@ -412,11 +431,11 @@ private extension ResumeContentView {
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {
             let importedDocument = try ResumeDocumentCodec.decode(Data(contentsOf: url))
-            workspace.replace(with: importedDocument)
-            expandedSection = .basicInfo
-            selectedProjectID = importedDocument.projects.first?.id
-            selectedBulletIndex = 0
-            app.showToast(JarvisFeedbackCopy.opened)
+            if workspace.requiresSaveBeforeNewResume {
+                pendingImport = importedDocument
+            } else {
+                applyImport(importedDocument)
+            }
         } catch {
             app.showToast(JarvisFeedbackCopy.invalidJSON)
         }

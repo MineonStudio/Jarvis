@@ -17,26 +17,24 @@ final class HomeDashboardTests: XCTestCase {
     func testTallWindowKeepsMonitoringCardsCompact() {
         let content: CGFloat = 1400
         let bands = HomeDashboardLayout.bands(contentHeight: content)
-        XCTAssertEqual(bands.header, 60)
+        XCTAssertEqual(bands.header, 248)
         XCTAssertEqual(bands.metrics, 104, accuracy: 0.001)
-        XCTAssertEqual(bands.ranking, content * 0.19, accuracy: 0.001)
         XCTAssertEqual(
-            bands.header + bands.metrics + bands.overview + bands.ranking + HomeDashboardLayout.bandSpacing,
+            bands.header + bands.metrics + bands.overview + HomeDashboardLayout.bandSpacing,
             content,
             accuracy: 0.001
         )
-        XCTAssertGreaterThan(bands.ranking, 128)
         XCTAssertGreaterThan(bands.overview, bands.metrics)
     }
 
     func testCardHeightsAndRowGapsStayConsistentAcrossWindowSizes() {
-        for content: CGFloat in [596, 604, 680, 900, 1400] {
+        for content: CGFloat in [588, 596, 604, 680, 900, 1400] {
             for showsGuidance in [false, true] {
                 let bands = HomeDashboardLayout.bands(contentHeight: content, showsThermalGuidance: showsGuidance)
                 XCTAssertEqual(bands.metrics, showsGuidance ? 136 : 104)
                 XCTAssertGreaterThan(bands.overview, 240, "日历和系统概览在小窗口及高温提示下仍需完整展示")
                 XCTAssertEqual(
-                    bands.header + bands.metrics + bands.overview + bands.ranking + HomeDashboardLayout.bandSpacing,
+                    bands.header + bands.metrics + bands.overview + HomeDashboardLayout.bandSpacing,
                     content,
                     accuracy: 0.001
                 )
@@ -45,10 +43,9 @@ final class HomeDashboardTests: XCTestCase {
     }
 
     func testCalendarRowsCapWhenTheCardIsTallAndShrinkWhenItIsShort() {
-        XCTAssertEqual(HomeDashboardLayout.calendarRowHeight(availableHeight: 600, weeks: 6), 52)
-        XCTAssertEqual(HomeDashboardLayout.calendarRowHeight(availableHeight: 180, weeks: 6), 30)
-        XCTAssertEqual(HomeDashboardLayout.calendarRowHeight(availableHeight: 4, weeks: 6), 1)
-        XCTAssertEqual(HomeDashboardLayout.calendarRowHeight(availableHeight: 40, weeks: 0), 40)
+        XCTAssertEqual(HomeDashboardLayout.calendarRowHeight(availableHeight: 600), 52)
+        XCTAssertEqual(HomeDashboardLayout.calendarRowHeight(availableHeight: 180), 30)
+        XCTAssertEqual(HomeDashboardLayout.calendarRowHeight(availableHeight: 4), 1)
     }
 
     private var calendar: Calendar {
@@ -67,13 +64,28 @@ final class HomeDashboardTests: XCTestCase {
     }
 
     func testCalendarAlignsWeekdaysAndIncludesEveryDay() {
-        let days = HomeDashboardFormatting.monthDays(containing: date(2026, 11, 6), calendar: calendar)
-        XCTAssertEqual(days.prefix(6).compactMap { $0 }.count, 0) // November 1 is Sunday.
-        XCTAssertEqual(days.compactMap { $0 }.count, 30)
+        let days = HomeDashboardFormatting.calendarGrid(containing: date(2026, 11, 6), calendar: calendar)
+        XCTAssertEqual(days.first, date(2026, 10, 26, hour: 0))
         XCTAssertEqual(days[6], date(2026, 11, 1, hour: 0))
-        XCTAssertEqual(days.last, date(2026, 11, 30, hour: 0))
-        let leap = HomeDashboardFormatting.monthDays(containing: date(2028, 2, 1), calendar: calendar)
-        XCTAssertEqual(leap.compactMap { $0 }.count, 29)
+        XCTAssertEqual(days[35], date(2026, 11, 30, hour: 0))
+        XCTAssertEqual(days.last, date(2026, 12, 6, hour: 0))
+        let leap = HomeDashboardFormatting.calendarGrid(containing: date(2028, 2, 1), calendar: calendar)
+        XCTAssertTrue(leap.contains(date(2028, 2, 29, hour: 0)))
+    }
+
+    func testCalendarGridAlwaysFillsSixWeeksAcrossNovemberAndDecember() throws {
+        for year in 2024 ... 2030 {
+            for month in 1 ... 12 {
+                let start = date(year, month, 1, hour: 0)
+                let grid = HomeDashboardFormatting.calendarGrid(containing: start, calendar: calendar)
+                XCTAssertEqual(grid.count, 42)
+                let first = try XCTUnwrap(grid.first)
+                XCTAssertEqual(calendar.component(.weekday, from: first), 2)
+                let current = grid.filter { calendar.isDate($0, equalTo: start, toGranularity: .month) }
+                XCTAssertEqual(current.first, start)
+                XCTAssertEqual(current.count, calendar.range(of: .day, in: .month, for: start)?.count)
+            }
+        }
     }
 
     func testGreetingUsesLocalHour() {

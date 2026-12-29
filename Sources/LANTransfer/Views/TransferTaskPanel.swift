@@ -160,7 +160,7 @@ struct TransferTaskPanel: View {
                     nearBottom = current.atBottom
                 }
             })
-            .task(id: search) {
+            .task(id: list.target) {
                 highlight = nil
                 guard let id = list.target else { return }
                 do {
@@ -173,7 +173,7 @@ struct TransferTaskPanel: View {
                 } catch { return }
             }
             .onChange(of: messages.last?.id) { _, latest in
-                if let latest, nearBottom {
+                if let latest, nearBottom, list.target == nil {
                     reader.scrollTo(latest, anchor: .bottom)
                 }
             }
@@ -196,18 +196,25 @@ struct TransferTaskPanel: View {
 
     private func header(_ list: TransferListContent) -> some View {
         HStack(spacing: JarvisSpacing.itemGap) {
-            Text("文件传输助手").font(.system(size: 17, weight: .semibold))
+            Label("传输记录", systemImage: "arrow.left.arrow.right")
+                .font(.system(size: 17, weight: .semibold))
+                .accessibilityAddTraits(.isHeader)
+            Text(list.messages.count, format: .number)
+                .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                .padding(.horizontal, 7).padding(.vertical, 2)
+                .background(Color.primary.opacity(0.055), in: Capsule())
+            Spacer(minLength: 0)
             if store.running, !store.connectedDevices.isEmpty {
                 destinationMenu
             }
-        }
-        .frame(maxWidth: .infinity)
-        .frame(height: 26)
-        .overlay(alignment: .trailing) {
             if !search.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 searchResults(list)
+                Button { search.query = "" } label: { Image(systemName: "xmark.circle.fill") }
+                    .buttonStyle(.plain).foregroundStyle(.secondary).help("结束搜索")
+                    .accessibilityLabel("结束搜索")
             }
         }
+        .frame(height: 26)
     }
 
     private var destinationMenu: some View {
@@ -258,11 +265,24 @@ struct TransferTaskPanel: View {
         )
     }
 
+    private var emptyHint: String {
+        if !store.running {
+            return "点击左上角的「启动共享」，再用另一台设备扫码。"
+        }
+        if store.selectedDeviceIP == nil {
+            return "在同一局域网内扫码，或在浏览器中打开上方链接。"
+        }
+        return store.canStartTask ? "也可以点击加号选择文件，或在下方输入文字。" : "正在准备传输…"
+    }
+
     private var emptyState: some View {
         VStack(spacing: JarvisSpacing.controlGap) {
-            Image(systemName: "tray").font(.system(size: 26)).foregroundStyle(.tint)
-            Text("暂无传输记录").font(.headline)
-            Text("发送或接收的内容会显示在这里").foregroundStyle(.secondary)
+            Image(systemName: store.canStartTask ? "doc.badge.plus" : "laptopcomputer.and.iphone")
+                .font(.system(size: 28, weight: .medium)).foregroundStyle(.tint)
+                .frame(width: 60, height: 60)
+                .background(Color.accentColor.opacity(0.09), in: RoundedRectangle(cornerRadius: 18))
+            Text(store.canStartTask ? "拖入文件即可发送" : "连接另一台设备").font(.headline)
+            Text(emptyHint).foregroundStyle(.secondary).multilineTextAlignment(.center)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }

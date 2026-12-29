@@ -1,57 +1,80 @@
 import AppKit
 import SwiftUI
 
+struct HomeCardLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 7) {
+            configuration.icon.foregroundStyle(Color.jarvisAccent)
+            configuration.title.foregroundStyle(.primary)
+        }
+        .font(JarvisTypography.bodyEmphasis)
+    }
+}
+
 struct HomeDashboardCard<Content: View>: View {
     let title: String
     let symbol: String
-    var actionTitle: String?
-    var action: (() -> Void)?
     var contentSpacing: CGFloat = 14
     var contentPadding: CGFloat = 16
     @ViewBuilder let content: Content
 
     var body: some View {
         VStack(alignment: .leading, spacing: contentSpacing) {
-            HStack(spacing: 7) {
-                Image(systemName: symbol).foregroundStyle(Color.jarvisAccent)
-                Text(title).foregroundStyle(.primary).accessibilityAddTraits(.isHeader)
-                Spacer(minLength: 4)
-                if let actionTitle, let action {
-                    Button(actionTitle, action: action)
-                        .buttonStyle(.plain).foregroundStyle(Color.jarvisAccent).font(
-                            .system(size: 11, weight: .medium)
-                        )
-                }
-            }.font(.system(size: 14, weight: .semibold))
+            Label(title, systemImage: symbol)
+                .labelStyle(HomeCardLabelStyle())
+                .accessibilityAddTraits(.isHeader)
             content
         }
         .padding(contentPadding)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .jarvisContentSurface(cornerRadius: 16)
+        .homeSurface()
+    }
+}
+
+extension View {
+    func homePageDrag(_ change: @escaping (Int) -> Void) -> some View {
+        contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 12).onEnded { value in
+                let delta = value.translation
+                guard abs(delta.width) > max(32, abs(delta.height)) else { return }
+                change(delta.width < 0 ? 1 : -1)
+            })
+    }
+
+    func homeSurface() -> some View {
+        let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
+        return background {
+            shape.fill(Color.jarvisPanel)
+                .shadow(color: .black.opacity(0.035), radius: 4, y: 2)
+                .overlay { shape.strokeBorder(.primary.opacity(0.065), lineWidth: 0.7) }
+                .allowsHitTesting(false)
+        }
     }
 }
 
 struct HomeDashboardHeader: View {
     let pointerTracker: JarvisHomePointerTracker
 
+    let height: CGFloat
+
     var body: some View {
         TimelineView(.everyMinute) { context in
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 16) {
-                    welcome(at: context.date)
-                    Spacer(minLength: 24)
-                    clock(at: context.date)
-                }
-                VStack(alignment: .leading, spacing: 12) {
-                    welcome(at: context.date)
-                    clock(at: context.date)
-                }
+            HStack(spacing: 24) {
+                welcome(at: context.date)
+                Spacer(minLength: 0)
+                clock(at: context.date)
+            }
+            .padding(.horizontal, height > 104 ? 28 : 16)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background {
+                HomeLandscape(hour: Calendar.current.component(.hour, from: context.date))
             }
         }
     }
 
     private func welcome(at date: Date) -> some View {
-        HStack(spacing: 16) {
+        let diameter = min(82, height * 0.65)
+        return HStack(spacing: 14) {
             GeometryReader { geometry in
                 let frame = geometry.frame(in: .named(ContentView.homePointerCoordinateSpace))
                 let direction = pointerTracker.location.map { location in
@@ -61,17 +84,18 @@ struct HomeDashboardHeader: View {
                     )
                 }
                 JarvisMascotView(
-                    diameter: 60, pointerDirection: direction,
+                    diameter: diameter, pointerDirection: direction,
                     promptBubble: AnyView(EmptyView()), isIdle: pointerTracker.isIdle
                 )
-            }.frame(width: 60, height: 60)
+            }.frame(width: diameter, height: diameter)
             VStack(alignment: .leading, spacing: 7) {
                 Text("\(HomeDashboardFormatting.greeting(at: date))，\(displayName)")
-                    .font(.system(size: 24, weight: .semibold)).accessibilityAddTraits(.isHeader)
-                Text("把琐事交给 Jarvis，专注眼前的事。")
+                    .font(.system(size: height > 104 ? 27 : 22, weight: .semibold)).accessibilityAddTraits(.isHeader)
+                Text(date.formatted(.dateTime.year().month().day().weekday(.wide)))
                     .font(.system(size: 12)).foregroundStyle(.secondary)
-            }.fixedSize(horizontal: true, vertical: false)
+            }.lineLimit(1).truncationMode(.tail)
         }
+        .frame(maxWidth: 320, alignment: .leading)
     }
 
     private var displayName: String {
@@ -80,18 +104,18 @@ struct HomeDashboardHeader: View {
     }
 
     private func clock(at date: Date) -> some View {
-        VStack(alignment: .trailing, spacing: 2) {
-            Text(date.formatted(.dateTime.month().day().weekday(.wide)))
-                .font(.system(size: 11)).foregroundStyle(.secondary)
-            Text(date.formatted(date: .omitted, time: .shortened))
-                .font(.system(size: 29, weight: .medium, design: .rounded)).monospacedDigit()
-        }.fixedSize()
+        Text(date.formatted(date: .omitted, time: .shortened))
+            .font(.system(size: height > 104 ? 40 : 30, weight: .medium, design: .rounded))
+            .monospacedDigit()
+            .fixedSize()
     }
 }
 
 struct HomeMetricsGrid: View {
     let monitor: HomeSystemMonitor
     let width: CGFloat
+    @State private var showsCPUHistory = false
+    @State private var showsGPUHistory = false
 
     private var isCompact: Bool {
         width < 1040
@@ -142,8 +166,8 @@ struct HomeMetricsGrid: View {
     var body: some View {
         // A single row should fill the dashboard band. LazyVGrid keeps its
         // intrinsic height, leaving extra space around shorter metric cards.
-        HStack(alignment: .top, spacing: 12) {
-            metric(title: "CPU", symbol: "cpu", color: cpuColor) {
+        HStack(alignment: .top, spacing: 0) {
+            historyButton("CPU", symbol: "cpu", presented: $showsCPUHistory, reading: \.cpu) {
                 usageBody(
                     monitor.snapshot.cpu, color: cpuColor,
                     detail: monitor.snapshot.thermalStatus.temperatureReminder(for: monitor.snapshot.temperatures.cpu),
@@ -158,7 +182,8 @@ struct HomeMetricsGrid: View {
                         .frame(height: 22, alignment: .leading)
                 }
             }
-            metric(title: "GPU", symbol: "square.stack.3d.up", color: gpuColor) {
+            Divider().padding(.vertical, 16)
+            historyButton("GPU", symbol: "square.stack.3d.up", presented: $showsGPUHistory, reading: \.gpu) {
                 usageBody(
                     monitor.snapshot.gpu, color: gpuColor,
                     detail: monitor.snapshot.thermalStatus.temperatureReminder(for: monitor.snapshot.temperatures.gpu),
@@ -166,19 +191,22 @@ struct HomeMetricsGrid: View {
                     temperature: HomeDashboardFormatting.temperature(monitor.snapshot.temperatures.gpu)
                 )
             }
-            metric(title: "内存", symbol: "memorychip", color: memoryColor) {
+            Divider().padding(.vertical, 16)
+            metric(title: "内存", symbol: "memorychip") {
                 usageBody(
                     monitor.snapshot.memoryFraction, color: memoryColor,
                     detail: "\(HomeDashboardFormatting.bytes(monitor.snapshot.memoryUsed)) / \(HomeDashboardFormatting.bytes(monitor.snapshot.memoryTotal))"
                 )
             }
-            metric(title: "磁盘", symbol: "internaldrive", color: diskColor) {
+            Divider().padding(.vertical, 16)
+            metric(title: "磁盘", symbol: "internaldrive") {
                 usageBody(
                     monitor.snapshot.diskFraction, color: diskColor,
                     detail: "\(HomeDashboardFormatting.bytes(monitor.snapshot.diskUsed)) / \(HomeDashboardFormatting.bytes(monitor.snapshot.diskTotal))"
                 )
             }
-            metric(title: "网络", symbol: "network", color: .purple) {
+            Divider().padding(.vertical, 16)
+            metric(title: "网络", symbol: "network") {
                 let upload = HomeDashboardFormatting.rate(monitor.snapshot.upload)
                 let download = HomeDashboardFormatting.rate(monitor.snapshot.download)
                 VStack(alignment: .leading, spacing: 5) {
@@ -190,6 +218,24 @@ struct HomeMetricsGrid: View {
                 .frame(height: 48, alignment: .leading)
             }
         }
+        .homeSurface()
+    }
+
+    private func historyButton(
+        _ title: String, symbol: String, presented: Binding<Bool>,
+        reading: KeyPath<HomeSystemSnapshot, Double?>,
+        @ViewBuilder content: () -> some View
+    ) -> some View {
+        Button { presented.wrappedValue = true } label: {
+            metric(title: "\(title) · 整机", symbol: symbol, showsHistory: true, content: content)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(JarvisPressButtonStyle())
+        .jarvisHoverFeedback(in: RoundedRectangle(cornerRadius: 16), scale: 1)
+        .help("查看整机 \(title) 的近期使用率和峰值")
+        .popover(isPresented: presented, arrowEdge: .top) {
+            HomeUsageHistory(title: title, values: monitor.history.map { $0[keyPath: reading] })
+        }
     }
 
     private func usageBody(
@@ -197,7 +243,7 @@ struct HomeMetricsGrid: View {
     ) -> some View {
         HStack(spacing: 0) {
             ring(fraction, color: color, temperature: temperature)
-            Spacer(minLength: metricSpacing)
+            Spacer(minLength: 4)
             VStack(alignment: .trailing, spacing: 3) {
                 Text(HomeDashboardFormatting.percent(fraction))
                     .font(.system(size: valueFontSize, weight: .semibold))
@@ -216,7 +262,7 @@ struct HomeMetricsGrid: View {
 
     private func networkRow(_ value: String, symbol: String, title: String) -> some View {
         HStack(spacing: 0) {
-            Image(systemName: symbol).foregroundStyle(.purple).frame(width: 18)
+            Image(systemName: symbol).foregroundStyle(Color.jarvisAccent).frame(width: 18)
             Spacer(minLength: metricSpacing)
             Text(value).lineLimit(1).minimumScaleFactor(0.8)
         }
@@ -245,19 +291,67 @@ struct HomeMetricsGrid: View {
     }
 
     private func metric(
-        title: String, symbol: String, color: Color,
+        title: String, symbol: String, showsHistory: Bool = false,
         @ViewBuilder content: () -> some View
     ) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 4) {
                 Label(title, systemImage: symbol)
-                    .font(.system(size: 12, weight: .semibold)).foregroundStyle(color)
+                    .font(JarvisTypography.sectionLabel).foregroundStyle(.secondary)
                 Spacer(minLength: 0)
+                if showsHistory {
+                    Image(systemName: "chart.xyaxis.line")
+                        .font(.caption).foregroundStyle(Color.jarvisAccent).accessibilityHidden(true)
+                }
             }
             .frame(height: 16)
             content()
         }
         .padding(isCompact ? 12 : 14).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .jarvisContentSurface(cornerRadius: 16)
+    }
+}
+
+private struct HomeUsageHistory: View {
+    let title: String
+    let values: [Double?]
+
+    var body: some View {
+        let valid = values.compactMap { $0 }
+        let average = valid.isEmpty ? nil : valid.reduce(0, +) / Double(valid.count)
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Text("整机 \(title) 使用率").font(JarvisTypography.bodyEmphasis)
+                Spacer()
+                Text("最近 \(values.count) 次采样").foregroundStyle(.secondary).font(.caption)
+            }
+            HStack(alignment: .bottom, spacing: 3) {
+                ForEach(0 ..< HomeSystemMonitor.historyLimit, id: \.self) { index in
+                    let offset = index + values.count - HomeSystemMonitor.historyLimit
+                    let value = values.indices.contains(offset) ? values[offset] : nil
+                    Capsule().fill(Color.primary.opacity(0.055))
+                        .overlay(alignment: .bottom) {
+                            if let value {
+                                Capsule().fill(Color.jarvisAccent)
+                                    .frame(height: max(1, 66 * value))
+                            }
+                        }
+                        .help(HomeDashboardFormatting.percent(value))
+                }
+            }
+            .frame(height: 66)
+            .accessibilityHidden(true)
+            HStack {
+                Text("当前 \(HomeDashboardFormatting.percent(values.last.flatMap { $0 }))")
+                Spacer()
+                Text("平均 \(HomeDashboardFormatting.percent(average))")
+                Spacer()
+                Text("峰值 \(HomeDashboardFormatting.percent(valid.max()))")
+            }.font(JarvisTypography.captionEmphasis).monospacedDigit()
+            Text("包括所有应用和系统进程。仅在首页活跃时采样，缺失的读数不计入平均值。")
+                .font(.caption).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(18)
+        .frame(width: 310)
     }
 }
