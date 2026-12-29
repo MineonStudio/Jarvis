@@ -13,7 +13,36 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  verify-source:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+    outputs:
+      verified: ${{ steps.check.outputs.verified }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - id: check
+        name: Match pushed tree to a tested, merged PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if python3 script/verify_pr_quality.py "$GITHUB_REPOSITORY" "$GITHUB_SHA"; then
+            echo 'verified=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'No verified match. Running the full macOS checks.'
+          fi
+
   quality:
+    needs: verify-source
+    # The source check is skipped for PRs and manual runs. Always build those.
+    if: >-
+      !cancelled() && (github.event_name != 'push' ||
+      needs.verify-source.outputs.verified != 'true')
     runs-on: macos-26
     env:
       JARVIS_WARNINGS_AS_ERRORS: "1"
