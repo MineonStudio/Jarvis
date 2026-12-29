@@ -132,18 +132,24 @@ final class WindowLayoutController {
         JarvisPrivacyPermissionAccess.requestAccessibilityAccess()
     }
 
-    private(set) var pendingLayout: Task<Void, Never>?
+    private var pending: [(target: WindowDragTarget, task: Task<Void, Never>)] = []
+    var pendingLayout: Task<Void, Never>? {
+        pending.last?.task
+    }
 
-    isolated deinit { pendingLayout?.cancel() }
+    isolated deinit { pending.forEach { $0.task.cancel() } }
 
-    func cancelPendingLayout() {
-        pendingLayout?.cancel()
-        pendingLayout = nil
+    func cancelPendingLayout(for target: WindowDragTarget) {
+        pending.removeAll { request in
+            guard request.target.representsSameWindow(as: target) else { return false }
+            request.task.cancel()
+            return true
+        }
     }
 
     func apply(_ placement: WindowSnapPlacement, to target: WindowDragTarget, on screen: NSScreen) {
-        cancelPendingLayout()
-        let mouseDowns = Self.mouseDownCount
+        cancelPendingLayout(for: target)
+        let request = WindowLayoutRequest(screen: screen, target: target)
         switch target.resolveAccessibilityWindow() {
         case .ready:
             break
@@ -163,7 +169,7 @@ final class WindowLayoutController {
             setFrame(goal)
         }
 
-        pendingLayout = Task { @MainActor [weak self] in
+        let task = Task<Void, Never> { @MainActor [weak self] in
             var initial: CGRect?
             var actual: CGRect?
             let engine = WindowLayoutEngine(
@@ -175,13 +181,15 @@ final class WindowLayoutController {
                     return actual
                 },
                 driver: driver,
-                isCurrent: { Self.mouseDownCount == mouseDowns && NSScreen.screens.contains(screen) }
+                presentedFrame: { target.nativeWindow == nil ? target.serverFrame() : nil },
+                isCurrent: { request.isCurrent() }
             )
             let result = await engine.apply(placement, in: bounds)
             guard let self, !Task.isCancelled else { return }
-            pendingLayout = nil
+            pending.removeAll { $0.target === target }
             JarvisLog.info(category: .window, event: "windowLayout.completed", fields: [
                 "placement": placement.rawValue, "result": result.rawValue,
+                "interruption": request.interruption ?? "none",
                 "native": String(target.nativeWindow != nil), "expected": NSStringFromRect(goal),
                 "initial": initial.map(NSStringFromRect) ?? "unavailable",
                 "actual": actual.map(NSStringFromRect) ?? "unavailable"
@@ -195,10 +203,7 @@ final class WindowLayoutController {
                 statusHandler("未能确认窗口已按预设布局")
             }
         }
-    }
-
-    private static var mouseDownCount: UInt32 {
-        CGEventSource.counterForEventType(.combinedSessionState, eventType: .leftMouseDown)
+        pending.append((target, task))
     }
 
     private static func driver(for target: WindowDragTarget) -> WindowLayoutEngine.Driver? {
@@ -222,5 +227,45 @@ final class WindowLayoutController {
             guard let value = AXValueCreate(.cgPoint, &point) else { return false }
             return AXUIElementSetAttributeValue(window, kAXPositionAttribute as CFString, value) == .success
         }, resize: target.supportsResizing ? resize : nil)
+    }
+}
+
+/// A click in another window must not interrupt a pending resize.
+@MainActor
+private final class WindowLayoutRequest {
+    private let target: WindowDragTarget
+    private let displayID: NSNumber?
+    private let frame: CGRect
+    private var lastDrag = dragCount
+    private(set) var interruption: String?
+
+    init(screen: NSScreen, target: WindowDragTarget) {
+        self.target = target
+        displayID = Self.id(of: screen)
+        frame = screen.frame
+    }
+
+    func isCurrent() -> Bool {
+        guard NSScreen.screens.contains(where: { Self.id(of: $0) == displayID && $0.frame == frame }) else {
+            interruption = "displayChanged"
+            return false
+        }
+        let count = Self.dragCount
+        if count != lastDrag {
+            lastDrag = count
+            if target.isUnderPointer() {
+                interruption = "windowDrag"
+                return false
+            }
+        }
+        return true
+    }
+
+    private static var dragCount: UInt32 {
+        CGEventSource.counterForEventType(.combinedSessionState, eventType: .leftMouseDragged)
+    }
+
+    private static func id(of screen: NSScreen) -> NSNumber? {
+        screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber
     }
 }

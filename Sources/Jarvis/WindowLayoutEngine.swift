@@ -14,6 +14,7 @@ struct WindowLayoutEngine {
 
     let readFrame: () -> CGRect?
     let driver: Driver
+    var presentedFrame: () -> CGRect? = { nil }
     var isCurrent: () -> Bool = { true }
     var pause: (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
 
@@ -25,9 +26,21 @@ struct WindowLayoutEngine {
         if delay > .zero {
             try await pause(delay)
         }
-        try checkRequest()
-        guard let frame = readFrame(), !frame.isEmpty, !frame.isInfinite else { throw ReadError.unavailable }
-        return frame
+        // Safari can report an AX destination immediately while WindowServer
+        // is still animating. A second write then starts from the intermediate
+        // frame. Wait only while the two views of this window disagree.
+        var previous: CGRect?
+        for _ in 0 ..< 20 {
+            try checkRequest()
+            guard let frame = readFrame(), !frame.isEmpty, !frame.isInfinite else { throw ReadError.unavailable }
+            guard let presented = presentedFrame(), presented != frame else { return frame }
+            if previous == presented, Self.matches(presented, frame) {
+                return frame
+            }
+            previous = presented
+            try await pause(.milliseconds(20))
+        }
+        throw ReadError.unavailable
     }
 
     private enum ReadError: Error {
