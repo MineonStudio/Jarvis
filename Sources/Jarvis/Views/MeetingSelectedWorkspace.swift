@@ -48,6 +48,7 @@ struct MeetingSelectedWorkspace: View {
 struct MeetingTasksPanel: View {
     let record: MeetingRecord?
     let items: [MeetingActionItem]
+    @State private var pendingOnly = false
     var sourceIsPlaying: (Double?) -> Bool = { _ in false }
     let onSeek: (Double) -> Void
 
@@ -61,12 +62,25 @@ struct MeetingTasksPanel: View {
                             .font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer(minLength: 0)
+                    if !items.isEmpty {
+                        Button(pendingOnly ? "显示全部" : "只看未完成") {
+                            pendingOnly.toggle()
+                        }
+                        .font(.caption)
+                        .foregroundStyle(.tint)
+                        .buttonStyle(.plain)
+                    }
                 }
                 .padding(JarvisSpacing.panelInset)
                 .accessibilityAddTraits(.isHeader)
-                if let record, !items.isEmpty {
+                let visible = pendingOnly ? items.filter { !$0.isCompleted } : items
+                if pendingOnly, !items.isEmpty, visible.isEmpty {
+                    Label("全部完成", systemImage: "checkmark.circle.fill")
+                        .foregroundStyle(.green)
+                        .padding(.horizontal, JarvisSpacing.panelInset)
+                } else if let record, !visible.isEmpty {
                     MeetingActionChecklist(
-                        record: record, items: items, sourceIsPlaying: sourceIsPlaying, onSeek: onSeek
+                        record: record, items: visible, sourceIsPlaying: sourceIsPlaying, onSeek: onSeek
                     )
                     .padding(.horizontal, JarvisSpacing.panelInset)
                     .padding(.bottom, JarvisSpacing.panelInset)

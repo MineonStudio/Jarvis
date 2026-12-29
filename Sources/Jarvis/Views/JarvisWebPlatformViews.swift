@@ -90,6 +90,7 @@ struct JarvisWebPlatformActionCluster: View {
                 hoverScale: 1,
                 action: controller.goBack
             )
+            .keyboardShortcut("[", modifiers: .command)
             JarvisToolbarIconButton(
                 systemName: "chevron.right",
                 help: "前进",
@@ -97,17 +98,50 @@ struct JarvisWebPlatformActionCluster: View {
                 hoverScale: 1,
                 action: controller.goForward
             )
+            .keyboardShortcut("]", modifiers: .command)
             JarvisToolbarIconButton(
                 systemName: controller.isLoading ? "xmark" : "arrow.clockwise",
                 help: controller.isLoading ? "停止加载" : "刷新",
                 hoverScale: 1,
                 action: controller.reloadOrStop
             )
+            .keyboardShortcut("r", modifiers: .command)
+            Divider().frame(height: 14).padding(.horizontal, 4)
+            WebPageZoom(webView: controller.webView).id(controller.platform.id)
         }
         .padding(.horizontal, JarvisToolbarMetrics.iconClusterPadding)
         .frame(height: JarvisToolbarMetrics.controlSize)
         // The enclosing ToolbarItem supplies the native toolbar group surface.
         // Do not add a second custom glass capsule inside it.
+    }
+}
+
+private struct WebPageZoom: View {
+    let webView: WKWebView
+    @State private var percentage = 100
+
+    var body: some View {
+        Menu {
+            ForEach([75, 85, 90, 100, 110, 125, 150, 175, 200], id: \.self) { level in
+                Button {
+                    webView.pageZoom = CGFloat(level) / 100
+                    percentage = level
+                } label: {
+                    if level == percentage {
+                        Label("\(level)%", systemImage: "checkmark")
+                    } else {
+                        Text("\(level)%")
+                    }
+                }
+            }
+        } label: {
+            Text("\(percentage)%").font(JarvisTypography.captionEmphasis.monospacedDigit())
+        }
+        .menuStyle(.borderlessButton)
+        .frame(width: 60)
+        .onAppear { percentage = Int((webView.pageZoom * 100).rounded()) }
+        .help("调整当前平台的网页大小")
+        .accessibilityLabel("网页缩放 \(percentage)%")
     }
 }
 
@@ -135,7 +169,11 @@ private struct JarvisWebPlatformPageStatusOverlay: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        if case let .failed(loadError) = controller.loadState {
+        if controller.isLoading {
+            WebLoadProgress(webView: controller.webView)
+                .frame(maxHeight: .infinity, alignment: .top)
+                .allowsHitTesting(false)
+        } else if case let .failed(loadError) = controller.loadState {
             VStack(spacing: JarvisSpacing.itemGap) {
                 Image(systemName: "wifi.exclamationmark")
                     .font(.system(size: 28, weight: .medium))
@@ -147,10 +185,12 @@ private struct JarvisWebPlatformPageStatusOverlay: View {
                     .foregroundStyle(Color.jarvisTextSecondary)
                     .multilineTextAlignment(.center)
                     .lineLimit(3)
-                Button("重新加载") {
-                    controller.reloadOrStop()
+                HStack {
+                    Button("返回主页", systemImage: "house", action: controller.goHome)
+                        .buttonStyle(JarvisSecondaryButtonStyle())
+                    Button("重新加载", systemImage: "arrow.clockwise", action: controller.reloadOrStop)
+                        .buttonStyle(JarvisPrimaryButtonStyle())
                 }
-                .buttonStyle(JarvisPrimaryButtonStyle())
             }
             .padding(JarvisSpacing.pageInset)
             .frame(maxWidth: 420)
@@ -158,6 +198,24 @@ private struct JarvisWebPlatformPageStatusOverlay: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .transition(JarvisMotion.contentTransition(reduceMotion: reduceMotion))
         }
+    }
+}
+
+/// Subscribe only while navigating, without invalidating the page or its toolbar.
+private struct WebLoadProgress: View {
+    let webView: WKWebView
+    @State private var progress = 0.0
+
+    var body: some View {
+        GeometryReader { geometry in
+            Capsule().fill(Color.jarvisAccent)
+                .frame(width: geometry.size.width * progress)
+        }
+        .frame(height: 3)
+        .onReceive(webView.publisher(for: \.estimatedProgress)) { progress = $0 }
+        .accessibilityElement()
+        .accessibilityLabel("网页加载中")
+        .accessibilityValue(progress.formatted(.percent))
     }
 }
 

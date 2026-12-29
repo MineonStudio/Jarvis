@@ -99,7 +99,7 @@ struct ClipboardPanelView: View {
                             selection: $selection,
                             availableWidth: availableWidth,
                             columnCount: ClipboardPanelLayout.columns(availableWidth: availableWidth, zoom: gridZoom),
-                            hasQuery: !searchText.isEmpty || selectedTimeFilter != .all || selectedCategory != .all,
+                            hasQuery: !app.clipboardItems.isEmpty && (!searchText.isEmpty || selectedTimeFilter != .all || selectedCategory != .all),
                             emptyStateHeight: galleryHeight,
                             onDoubleClick: { item in
                                 if item.canFullscreenPreview {
@@ -140,7 +140,7 @@ struct ClipboardPanelView: View {
         }
         .jarvisTheme(app.themePreference, systemColorScheme: app.systemColorScheme)
         .jarvisToastOverlay(app.toast(for: .clipboard))
-        .onChange(of: filteredItems.map(\.id)) { _, ids in selection.retain(ids.contains) }
+        .onChange(of: items.map(\.id)) { _, ids in selection.retain(ids.contains) }
     }
 
     private var controls: some View {

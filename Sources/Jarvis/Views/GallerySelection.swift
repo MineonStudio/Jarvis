@@ -60,3 +60,37 @@ extension View {
             }
     }
 }
+
+private struct GalleryKeys<ID: Equatable>: ViewModifier {
+    @Binding var selection: GallerySelection<ID>
+    let open: (ID) -> Void
+    @FocusState private var focused: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .focusable()
+            .focusEffectDisabled()
+            .focused($focused)
+            .onChange(of: selection.selectedID) { _, id in
+                if id != nil {
+                    focused = true
+                }
+            }
+            .onKeyPress(.escape) {
+                guard selection.selectedID != nil else { return .ignored }
+                selection.clear()
+                return .handled
+            }
+            .onKeyPress(keys: [.return, .space]) { key in
+                guard key.modifiers.isEmpty, let id = selection.selectedID else { return .ignored }
+                open(id)
+                return .handled
+            }
+    }
+}
+
+extension View {
+    func galleryKeys<ID>(selection: Binding<GallerySelection<ID>>, open: @escaping (ID) -> Void) -> some View {
+        modifier(GalleryKeys(selection: selection, open: open))
+    }
+}

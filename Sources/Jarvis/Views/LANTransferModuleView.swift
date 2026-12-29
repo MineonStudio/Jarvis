@@ -11,22 +11,13 @@ struct LANTransferModuleView: View {
         JarvisContentArea(
             leadingToolbar: {
                 JarvisLeadingToolbarItem(id: "lan-transfer.sharing") {
-                    Button {
+                    JarvisToolbarTextButton(title: store.running ? "停止共享" : "启动共享") {
                         if store.running {
                             store.stop()
                         } else {
                             store.start()
                         }
-                    } label: {
-                        HStack(spacing: JarvisSpacing.iconGap) {
-                            Image(systemName: store.running ? "stop.fill" : "wifi")
-                            Text(store.running ? "停止共享" : "启动共享")
-                        }
                     }
-                    .buttonStyle(JarvisToolbarButtonStyle.menu(
-                        tint: store.running ? .red : nil
-                    ))
-                    .help(store.running ? "停止文件传输" : "启动文件传输")
                 }
             },
             trailingToolbar: {
@@ -36,7 +27,6 @@ struct LANTransferModuleView: View {
                         placeholder: "搜索文件、文本或设备",
                         onSubmit: { search.advance() }
                     )
-                    .onExitCommand { search.query = "" }
                 }
             },
             content: {

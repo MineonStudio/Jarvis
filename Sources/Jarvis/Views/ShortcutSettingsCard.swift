@@ -17,7 +17,7 @@ struct ShortcutSettingsCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: JarvisSpacing.itemGap) {
             HStack(spacing: JarvisSpacing.groupGap) {
-                Text("快捷键")
+                Text("工具快捷键")
                     .font(SettingsTypography.cardTitle)
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 8)

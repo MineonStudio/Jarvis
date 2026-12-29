@@ -42,15 +42,12 @@ enum HomeDashboardFormatting {
         }
     }
 
-    static func monthDays(containing date: Date, calendar: Calendar = .current) -> [Date?] {
-        guard let interval = calendar.dateInterval(of: .month, for: date),
-              let days = calendar.range(of: .day, in: .month, for: date)
-        else { return [] }
-        let leading = (calendar.component(.weekday, from: interval.start) - calendar.firstWeekday + 7) % 7
-        return [Date?](repeating: nil, count: leading)
-            + days.compactMap { day in
-                calendar.date(byAdding: .day, value: day - 1, to: interval.start)
-            }.map(Optional.some)
+    static func calendarGrid(containing date: Date, calendar: Calendar) -> [Date] {
+        guard let first = calendar.dateInterval(of: .month, for: date)?.start else { return [] }
+        let leading = (calendar.component(.weekday, from: first) - calendar.firstWeekday + 7) % 7
+        return (0 ..< HomeDashboardLayout.calendarWeeks * 7).compactMap {
+            calendar.date(byAdding: .day, value: $0 - leading, to: first)
+        }
     }
 
     static func shiftedMonth(from date: Date, by offset: Int, calendar: Calendar = .current) -> Date? {

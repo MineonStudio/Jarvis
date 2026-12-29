@@ -198,7 +198,12 @@ struct ClipboardView: View {
         return app.clipboardItems.first { $0.id == selectedItemID }
     }
 
+    private var hasFilters: Bool {
+        !searchText.isEmpty || selectedTimeFilter != .all || selectedCategory != .all
+    }
+
     var body: some View {
+        let items = filteredItems
         JarvisContentArea(
             horizontalContentPadding: 0,
             bottomContentPadding: 0,
@@ -234,11 +239,11 @@ struct ClipboardView: View {
                 GeometryReader { viewport in
                     JarvisBackToTopScroll("返回剪贴板列表顶部", id: "clipboard-scroll-top") {
                         ClipboardHistoryGallery(
-                            items: filteredItems,
+                            items: items,
                             gridZoom: gridZoom,
                             selection: $selection,
                             availableWidth: viewport.size.width - toolbarAlignment.leadingInset - toolbarAlignment.trailingInset,
-                            hasQuery: !searchText.isEmpty || selectedTimeFilter != .all || selectedCategory != .all,
+                            hasQuery: !app.clipboardItems.isEmpty && hasFilters,
                             onDoubleClick: { item in
                                 if item.canFullscreenPreview {
                                     app.showClipboardMediaPreview(item)
@@ -258,7 +263,7 @@ struct ClipboardView: View {
                 .background(HistoryToolbarFrameProbe(alignment: toolbarAlignment, edge: .content))
             }
         )
-        .onChange(of: filteredItems.map(\.id)) { _, ids in selection.retain(ids.contains) }
+        .onChange(of: items.map(\.id)) { _, ids in selection.retain(ids.contains) }
     }
 }
 
@@ -366,13 +371,23 @@ struct ClipboardHistoryActionToolbar: View {
 }
 
 struct ClipboardEmptyState: View {
+    @Environment(AppModel.self) private var app
     let hasQuery: Bool
+
+    private var message: String {
+        if hasQuery {
+            return "试试其他关键词、内容类型或时间范围。"
+        }
+        return app.automaticClipboardRecordingEnabled
+            ? "复制一些内容，历史会自动出现在这里。"
+            : "自动记录已关闭，可在“设置 → 隐私与缓存”中开启。"
+    }
 
     var body: some View {
         JarvisEmptyState(
             icon: hasQuery ? "line.3.horizontal.decrease.circle" : "clipboard",
             title: hasQuery ? "没有找到匹配内容" : "还没有剪贴板记录",
-            message: hasQuery ? "换个关键词或切换内容类型试试" : "复制一些内容，历史会自动出现在这里"
+            message: message
         )
     }
 }

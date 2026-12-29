@@ -14,7 +14,9 @@ struct JarvisHomeView: View {
     var body: some View {
         GeometryReader { geometry in
             let layout = HomeDashboardLayout(size: geometry.size)
-            dashboard(size: layout.canvas)
+            let size = CGSize(width: min(1520, layout.canvas.width), height: min(940, layout.canvas.height))
+            dashboard(size: size)
+                .frame(width: size.width, height: size.height)
                 .frame(width: layout.canvas.width, height: layout.canvas.height)
                 .scaleEffect(layout.scale, anchor: .topLeading)
         }
@@ -25,7 +27,7 @@ struct JarvisHomeView: View {
         .buttonStyle(JarvisSecondaryButtonStyle())
         .environment(\.jarvisFlatControls, true)
         .environment(\.jarvisContentButtonShadows, true)
-        .background(Color.jarvisBackground.ignoresSafeArea())
+        .background(Color.primary.opacity(0.026).ignoresSafeArea())
         .toolbar { JarvisToolbarPlaceholder(id: "home.placeholder") }
         .onAppear {
             app.refreshPermissionStatus()
@@ -55,21 +57,25 @@ struct JarvisHomeView: View {
             showsThermalGuidance: monitor.showsThermalGuidance
         )
         return VStack(spacing: HomeDashboardLayout.rowSpacing) {
-            HomeDashboardHeader(pointerTracker: pointerTracker)
+            HomeDashboardHeader(pointerTracker: pointerTracker, height: bands.header)
                 .background { Color.clear.contentShape(Rectangle()).gesture(WindowDragGesture()) }
                 .allowsWindowActivationEvents(true)
                 .frame(height: bands.header)
-            HomeMetricsGrid(monitor: monitor, width: size.width - HomeDashboardLayout.horizontalPadding * 2)
+            let width = size.width - HomeDashboardLayout.horizontalPadding * 2
+            HomeMetricsGrid(monitor: monitor, width: width)
                 .frame(height: bands.metrics)
-            HStack(spacing: 12) {
-                HomeSystemOverviewCard(monitor: monitor)
+            let columnWidth = (width - 2 * HomeDashboardLayout.rowSpacing) / 3
+            HStack(spacing: HomeDashboardLayout.rowSpacing) {
+                HomeSystemOverviewCard(monitor: monitor, height: bands.overview)
+                    .frame(width: columnWidth)
                 HomeCalendarCard()
+                    .frame(width: columnWidth)
                 HomeTipsCard(
-                    illustrationHeight: min(96, max(52, bands.overview - 174)),
+                    illustrationHeight: min(164, max(48, bands.overview - 204)),
                     isActive: isActive, pointerTracker: pointerTracker
                 )
+                .frame(width: columnWidth)
             }.frame(height: bands.overview)
-            HomeQuickToolsCard().frame(height: bands.ranking)
         }
         .padding(.horizontal, HomeDashboardLayout.horizontalPadding)
         .padding(.top, HomeDashboardLayout.topPadding)

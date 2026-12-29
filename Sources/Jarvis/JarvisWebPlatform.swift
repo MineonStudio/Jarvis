@@ -83,11 +83,12 @@ enum JarvisWebPlatformLayoutMetrics {
     static let topBarSpacing: CGFloat = 12
     static let browserControlSize = JarvisToolbarMetrics.controlSize
     static let browserControlCount = 4
+    static let zoomMenuWidth: CGFloat = 72
     static let groupedPickerMinimumWidth: CGFloat = 268
 
     static var actionClusterMinimumWidth: CGFloat {
         (browserControlSize * CGFloat(browserControlCount))
-            + 16
+            + 16 + zoomMenuWidth
     }
 
     static var minimumTopBarWidth: CGFloat {

@@ -18,7 +18,12 @@ struct ResumeTemplateSelectionView: View {
                 )
                 .padding(.horizontal, JarvisMetrics.shellHorizontalPadding)
                 .padding(.bottom, HistoryGridMetrics.historyPanelInset)
-                .galleryBackground(minHeight: max(proxy.size.height, 430)) { selection.clear() }
+                .galleryBackground(minHeight: proxy.size.height) { selection.clear() }
+            }
+            .galleryKeys(selection: $selection) { _ in
+                if let selected {
+                    onSelect(selected)
+                }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -28,19 +33,34 @@ struct ResumeTemplateSelectionView: View {
         }
     }
 
+    private var selected: ResumeTemplate? {
+        category.templates.first { $0.id == selection.selectedID }
+    }
+
     private func card(_ template: ResumeTemplate, _ size: CGSize) -> some View {
         let isSelected = selection.selectedID == template.id
-        return GalleryCard(
-            size: size, isSelected: isSelected, enablesHoverZoom: gridZoom.enablesHoverZoom,
-            onClick: { count in
-                GallerySelection.handleClick(count, on: template.id, selection: $selection) { onSelect(template) }
-            },
-            preview: {
-                ResumeTemplateThumbnail(template: template, renderSize: size)
-            },
-            leading: { Label(template.category.title, systemImage: template.icon) },
-            trailing: { Text(template.title) }
-        )
+        return VStack(spacing: 7) {
+            GalleryCard(
+                size: size, isSelected: isSelected, enablesHoverZoom: false, showsSelectionBadge: false,
+                onClick: { count in
+                    GallerySelection.handleClick(count, on: template.id, selection: $selection) { onSelect(template) }
+                },
+                preview: { ResumeTemplateThumbnail(template: template, renderSize: size) },
+                hoverContent: { EmptyView() }
+            )
+            Button { selection.toggle(template.id) } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: isSelected ? "checkmark.circle.fill" : template.icon)
+                    Text(template.title).lineLimit(1)
+                }
+                .font(JarvisTypography.captionEmphasis)
+                .foregroundStyle(isSelected ? Color.jarvisAccent : .secondary)
+                .frame(width: size.width, height: 20)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHidden(true)
+        }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(template.category.title)，\(template.title)模板")
         .accessibilityHint("点击切换选中，双击使用模板")

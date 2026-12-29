@@ -106,7 +106,7 @@ private struct JarvisRootView: View {
     var body: some View {
         Group {
             if appModel.onboarding.isCompleted {
-                ContentView(initialSection: appModel.selectedSection)
+                ContentView()
             } else {
                 JarvisOnboardingView { onboardingContentSize = $0 }
             }

@@ -64,15 +64,6 @@ enum AppSection: Hashable, Identifiable {
         }
         return nil
     }
-
-    var loadsWebPageImmediately: Bool {
-        switch self {
-        case .aiConversation, .entertainment:
-            true
-        case .home, .settings, .skill:
-            false
-        }
-    }
 }
 
 @MainActor

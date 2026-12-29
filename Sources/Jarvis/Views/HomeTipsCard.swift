@@ -25,36 +25,32 @@ struct HomeTipsCard: View {
         let currentPage = index % prompts.count
         let prompt = prompts[currentPage]
         HomeDashboardCard(title: "小贴士", symbol: "lightbulb", contentSpacing: 10, contentPadding: 14) {
-            VStack(spacing: 10) {
+            VStack(spacing: illustrationHeight > 110 ? 20 : 8) {
                 HomeTipIllustration(theme: prompt.illustration, height: illustrationHeight)
                     .id(prompt.illustration)
                     .transition(.opacity)
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(prompt.title).font(.system(size: 14, weight: .semibold))
+                VStack(spacing: 7) {
+                    Text(prompt.title).font(.system(size: illustrationHeight > 110 ? 17 : 14, weight: .semibold))
                     Text(prompt.message).font(.system(size: 12)).foregroundStyle(.secondary).lineSpacing(3)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 300)
                 .id(prompt.id).transition(.opacity)
-                HStack(spacing: 0) {
-                    ForEach(prompts.indices, id: \.self) { page in
-                        Button {
-                            select(page)
-                        } label: {
-                            Capsule()
-                                .fill(page == currentPage ? Color.jarvisAccent : Color.secondary.opacity(0.22))
-                                .frame(width: page == currentPage ? 12 : 4, height: 4)
-                                .frame(width: 12, height: 18)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("第 \(page + 1) 条小贴士")
-                        .accessibilityAddTraits(page == currentPage ? .isSelected : [])
-                    }
+                HStack(spacing: 6) {
+                    stepButton("上一条", symbol: "chevron.left", page: currentPage + prompts.count - 1)
+                    Text("\(currentPage + 1) / \(prompts.count)")
+                        .font(.system(size: 11, weight: .medium)).monospacedDigit()
+                        .foregroundStyle(.secondary)
+                        .frame(width: 48)
+                        .accessibilityLabel("第 \(currentPage + 1) 条，共 \(prompts.count) 条")
+                    stepButton("下一条", symbol: "chevron.right", page: currentPage + 1)
                 }
-                .frame(maxWidth: .infinity)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+        }
+        .homePageDrag { offset in
+            select((currentPage + prompts.count + offset) % prompts.count)
         }
         .onHover { isHovering = $0 }
         .task(id: "\(index)-\(isActive && !isHovering)-\(prompts.count)") {
@@ -68,6 +64,19 @@ struct HomeTipsCard: View {
                 select(next)
             }
         }
+    }
+
+    private func stepButton(_ title: String, symbol: String, page: Int) -> some View {
+        Button { select(page % prompts.count) } label: {
+            Image(systemName: symbol)
+                .font(.system(size: 10, weight: .semibold))
+                .frame(width: 26, height: 26)
+                .background(Color.jarvisInsetSurface, in: Circle())
+                .contentShape(Circle())
+        }
+        .buttonStyle(JarvisPressButtonStyle())
+        .jarvisHoverFeedback(in: Circle())
+        .accessibilityLabel(title)
     }
 
     private func select(_ page: Int) {
