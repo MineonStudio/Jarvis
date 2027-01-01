@@ -72,11 +72,11 @@ final class JarvisMainWindowControllerTests: XCTestCase {
     func testSettingsSectionsExposeStableSidebarOrder() {
         XCTAssertEqual(
             SettingsSection.allCases,
-            [.general, .appearance, .wallpaperSources, .shortcuts, .model, .permissions, .privacyCache, .diagnostics, .about]
+            [.general, .appearance, .wallpaperSources, .desktopLabels, .shortcuts, .model, .permissions, .privacyCache, .diagnostics, .about]
         )
         XCTAssertEqual(
             SettingsSection.allCases.map(\.title),
-            ["常规", "外观", "壁纸源", "快捷键", "模型", "权限", "隐私与缓存", "诊断", "关于"]
+            ["常规", "外观", "壁纸源", "调度中心标签", "快捷键", "模型", "权限", "隐私与缓存", "诊断", "关于"]
         )
         XCTAssertTrue(SettingsSection.allCases.allSatisfy { !$0.icon.isEmpty })
     }

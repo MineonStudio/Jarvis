@@ -9,14 +9,14 @@ enum TransferListMetrics {
 }
 
 @MainActor
-public struct TransferRow: View {
-    public let transfer: Transfer
-    public let canResend: Bool
-    public let onCancel: () -> Void
-    public let onOpen: () -> Void
-    public let onResend: () -> Void
-    public let onCopy: () -> Bool
-    public let onDelete: () -> Void
+struct TransferRow: View {
+    let transfer: Transfer
+    let canResend: Bool
+    let onCancel: () -> Void
+    let onOpen: () -> Void
+    let onResend: () -> Void
+    let onCopy: () -> Bool
+    let onDelete: () -> Void
 
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -28,7 +28,7 @@ public struct TransferRow: View {
     @State private var preview: TransferPreview?
     @State private var previewFailed = false
 
-    public init(
+    init(
         transfer: Transfer,
         canResend: Bool,
         highlighted: Bool = false,
@@ -124,7 +124,7 @@ public struct TransferRow: View {
             (transfer.previewKind != nil || resourceMissing || transfer.status != .completed)
     }
 
-    public var body: some View {
+    var body: some View {
         let radius: CGFloat = transfer.isText ? 17 : 14
         let shape = UnevenRoundedRectangle(
             topLeadingRadius: radius, bottomLeadingRadius: sent ? radius : 5,

@@ -75,8 +75,6 @@ extension AppModel {
             meetingElapsedOrigin = Date()
             meetingElapsedAccumulated = 0
             meetingRecoverySnapshotBucket = -1
-            meetingSystemSilentSince = nil
-            meetingDidWarnAboutSystemSilence = false
             meetingRecordingPaused = false
             updateMeetingMenuBarState()
             meetingProcessingState = .recording
@@ -133,7 +131,7 @@ extension AppModel {
         meetingRecordingTimer = Task { @MainActor [weak self] in
             var tick = 0
             while !Task.isCancelled {
-                try? await Task.sleep(for: .milliseconds(120))
+                do { try await Task.sleep(for: .milliseconds(120)) } catch { return }
                 guard let self, self.meetingCurrentRecordingID == id else { return }
                 self.sampleMeetingLevel()
                 tick += 1
@@ -143,12 +141,7 @@ extension AppModel {
                     self.meetingElapsed = self.meetingElapsedAccumulated
                         + Date().timeIntervalSince(self.meetingElapsedOrigin)
                 }
-                let closed = self.meetingRecorder.rotateIfDue()
-                if !closed.isEmpty {
-                    self.appendMeetingChunks(closed, recordID: id)
-                }
                 self.snapshotRecordingIfNeeded(id)
-                self.refreshMeetingRecordingMeters()
                 self.checkMeetingCaptureHealth()
                 self.updateMeetingMenuBarState()
             }
@@ -177,7 +170,6 @@ extension AppModel {
 
         var record = meetingRecords[index]
         record.duration = max(duration, 0)
-        record.audioChunks = meetingRecorder.snapshotChunks()
         record.status = .transcribing
         meetingRecords[index] = record
         persistMeeting(record)
@@ -207,38 +199,7 @@ extension AppModel {
                     return
                 }
             }
-            let finalResult = MeetingRecordingStopResult(
-                duration: stopResult.duration,
-                systemAudioStarted: stopResult.systemAudioStarted,
-                systemAudioErrorMessage: stopResult.systemAudioErrorMessage,
-                chunks: []
-            )
-            finishStoppedMeeting(recordID: id, result: finalResult, processAfterStop: true)
-        }
-    }
-
-    func cancelMeetingRecording() {
-        guard let id = meetingCurrentRecordingID else { return }
-        let duration = meetingElapsed
-        meetingRecordingTimer?.cancel()
-        meetingRecordingTimer = nil
-        meetingCurrentRecordingID = nil
-        updateMeetingMenuBarState()
-        meetingElapsed = duration
-        selectedMeetingID = id
-        // 同上：同步立 flag，关掉 Task 调度窗口（S-3）。
-        meetingRecorder.markStopInFlight()
-        Task { @MainActor [weak self] in
-            guard let self else { return }
-            let stopResult = await meetingRecorder.stop()
-            meetingLiveEngine?.cancel()
-            meetingLiveEngine = nil
-            finishStoppedMeeting(
-                recordID: id,
-                result: stopResult,
-                processAfterStop: false,
-                failureMessage: "录音已停止，原始录音已保留在本机，可重新处理"
-            )
+            finishStoppedMeeting(recordID: id, result: stopResult, processAfterStop: true)
         }
     }
 
@@ -265,19 +226,12 @@ extension AppModel {
         meetingElapsed = meetingElapsedAccumulated
         meetingRecorder.pauseRecording()
         meetingRecordingPaused = true
-        if let id = meetingCurrentRecordingID {
-            persistClosedRecorderChunks(id)
-        }
     }
 
     func resumeMeetingRecording() {
         guard meetingCurrentRecordingID != nil, meetingRecordingPaused else { return }
-        do {
-            try meetingRecorder.resumeRecording()
-            meetingElapsedOrigin = Date()
-            meetingRecordingPaused = false
-        } catch {
-            showToast(JarvisFeedbackCopy.recordingStartFailed)
-        }
+        meetingRecorder.resumeRecording()
+        meetingElapsedOrigin = Date()
+        meetingRecordingPaused = false
     }
 }

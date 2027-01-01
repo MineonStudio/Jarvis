@@ -12,6 +12,41 @@ final class ScreenshotSelectionBehaviorTests: XCTestCase {
         return controller
     }
 
+    func testSelectionWindowsUseGlobalDisplayCoordinates() {
+        _ = NSApplication.shared
+        let frames = [
+            CGRect(x: 0, y: 0, width: 2560, height: 1440),
+            CGRect(x: 2560, y: -1044, width: 1440, height: 2560),
+            CGRect(x: -1920, y: 360, width: 1920, height: 1080)
+        ]
+        for frame in frames {
+            let window = SelectionOverlayWindow(covering: frame)
+            defer { window.close() }
+            XCTAssertEqual(window.frame, frame)
+            XCTAssertEqual(window.convertToScreen(CGRect(origin: .zero, size: frame.size)), frame)
+        }
+    }
+
+    func testMissingDisplayCancelsAllSelectionOverlays() throws {
+        let screen = try XCTUnwrap(NSScreen.screens.first)
+        let id = UUID()
+        let controller = makeController(sessionID: id)
+        defer { controller.dismissSelectionWindows() }
+        let png = try makePNGData(size: CGSize(width: 8, height: 6))
+        let captures = [screen.frame, CGRect.zero].map { ScreenshotCapture(data: png, screenFrame: $0) }
+        var failures = 0
+        controller.presentSelection(frozenScreens: captures, sessionID: id) { result in
+            if case .failure = result {
+                failures += 1
+            }
+        }
+        XCTAssertEqual(failures, 1)
+        XCTAssertEqual(controller.sessionPhase, .idle)
+        XCTAssertNil(controller.activeSessionID)
+        XCTAssertTrue(controller.selectionWindows.isEmpty)
+        XCTAssertFalse(controller.didPushCrosshairCursor)
+    }
+
     /// 在空白桌面上点一下会送来一个 0×0 的选区。它不该把整场截图销毁——遮罩和
     /// 冻结帧都还在，用户只是想重新拖。
     func testTinySelectionKeepsTheSessionAlive() throws {

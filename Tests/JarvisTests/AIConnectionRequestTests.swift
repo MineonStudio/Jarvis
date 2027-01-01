@@ -143,11 +143,11 @@ private final class RecordingURLProtocol: URLProtocol, @unchecked Sendable {
     nonisolated(unsafe) static var responseStatus = 200
     nonisolated(unsafe) static var responseBody = ""
 
-    override class func canInit(with _: URLRequest) -> Bool {
+    override static func canInit(with _: URLRequest) -> Bool {
         true
     }
 
-    override class func canonicalRequest(for request: URLRequest) -> URLRequest {
+    override static func canonicalRequest(for request: URLRequest) -> URLRequest {
         request
     }
 
@@ -171,12 +171,15 @@ private final class RecordingURLProtocol: URLProtocol, @unchecked Sendable {
             }
             Self.capturedBody = data
         }
-        let response = HTTPURLResponse(
-            url: request.url!,
+        guard let url = request.url, let response = HTTPURLResponse(
+            url: url,
             statusCode: Self.responseStatus,
             httpVersion: nil,
             headerFields: ["Content-Type": "application/json"]
-        )!
+        ) else {
+            client?.urlProtocol(self, didFailWithError: URLError(.badURL))
+            return
+        }
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: Data(Self.responseBody.utf8))
         client?.urlProtocolDidFinishLoading(self)

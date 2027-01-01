@@ -30,7 +30,6 @@ struct MeetingTitleService: Sendable {
             options: AICompletionOptions(
                 task: "meeting-title",
                 temperature: 0.2,
-                responseFormat: .jsonObject,
                 timeoutSeconds: 30,
                 // A title needs only a few dozen tokens, but reasoning models spend
                 // `max_tokens` on their thinking first. A 128-token cap let providers

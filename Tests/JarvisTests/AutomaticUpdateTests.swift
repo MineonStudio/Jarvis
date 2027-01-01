@@ -62,7 +62,7 @@ final class UpdatePromptTests: XCTestCase {
     func testBothPromptActionsArePresentedOnMainWindow() async throws {
         let url = try XCTUnwrap(URL(string: "https://example.com/update"))
         let release = JarvisReleaseInfo(
-            version: "2.0.0", build: "400", releaseURL: url, downloadURL: url,
+            version: "2.0.0", build: "400", downloadURL: url,
             manifestURL: url, signatureURL: url, archiveName: "Jarvis-update.zip"
         )
         let main = NSWindow(
@@ -111,7 +111,7 @@ final class UpdatePromptTests: XCTestCase {
         let url = try XCTUnwrap(URL(string: "https://example.com/update"))
         for version in ["2.0.0", "v2.0.0"] {
             let release = JarvisReleaseInfo(
-                version: version, build: "400", releaseURL: url, downloadURL: url,
+                version: version, build: "400", downloadURL: url,
                 manifestURL: url, signatureURL: url, archiveName: "Jarvis-update.zip"
             )
             let alert = JarvisUpdatePromptController.makeAlert(release: release)
@@ -130,7 +130,7 @@ extension UpdatePromptTests {
     func testLongReleaseNotesScrollWhileKeepingBothActionsAvailable() throws {
         let url = try XCTUnwrap(URL(string: "https://example.com/update"))
         let release = JarvisReleaseInfo(
-            version: "2.0.0", build: "400", releaseURL: url, downloadURL: url,
+            version: "2.0.0", build: "400", downloadURL: url,
             manifestURL: url, signatureURL: url, archiveName: "Jarvis-update.zip"
         )
         let notes = (1 ... 24).map { "第 \($0) 项更新内容。" }

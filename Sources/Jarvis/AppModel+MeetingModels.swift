@@ -10,16 +10,14 @@ extension AppModel {
               meetingModelAvailabilityTask == nil
         else { return }
         meetingModelAvailabilityTask = Task { @MainActor [weak self] in
-            let stored = await Task.detached(priority: .utility) {
+            let availability = await Task.detached(priority: .utility) {
                 MeetingModelStorage.availability()
             }.value
-            let availability = stored
             guard let self,
                   !Task.isCancelled,
                   meetingModelPreparationTask == nil
             else { return }
             meetingModelAvailabilityTask = nil
-            meetingModelAvailability = availability
             meetingModelState = availability.isReady ? .ready : .notReady(availability)
             updateMeetingMenuBarState()
         }
@@ -27,10 +25,6 @@ extension AppModel {
 
     func prepareMeetingModels() {
         startMeetingModelPreparation(for: MeetingModelPreparationStage.allCases)
-    }
-
-    func prepareMeetingModel(_ stage: MeetingModelPreparationStage) {
-        startMeetingModelPreparation(for: [stage])
     }
 
     private func startMeetingModelPreparation(for stages: [MeetingModelPreparationStage]) {

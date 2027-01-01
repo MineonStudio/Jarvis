@@ -48,13 +48,6 @@ struct MeetingAudioEvent: Codable, Equatable, Identifiable, Sendable {
         case gap
         case deviceChange
     }
-
-    init(id: UUID = UUID(), at: TimeInterval, kind: Kind, message: String) {
-        self.id = id
-        self.at = at
-        self.kind = kind
-        self.message = message
-    }
 }
 
 struct MeetingMinutesVersion: Codable, Equatable, Identifiable, Sendable {
@@ -70,14 +63,8 @@ struct MeetingMinutesVersion: Codable, Equatable, Identifiable, Sendable {
 }
 
 enum MeetingAudioChunkFile {
-    static let sliceDuration: TimeInterval = 30
-
     static func microphoneName(meetingID: UUID, index: Int) -> String {
         String(format: "meeting-%@.mic.%03d.m4a", meetingID.uuidString, index)
-    }
-
-    static func systemName(meetingID: UUID, index: Int) -> String {
-        String(format: "meeting-%@.system.%03d.caf", meetingID.uuidString, index)
     }
 
     static func isChunkFileName(_ fileName: String) -> Bool {

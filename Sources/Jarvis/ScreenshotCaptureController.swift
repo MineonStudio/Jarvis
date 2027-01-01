@@ -36,7 +36,6 @@ struct ScreenshotEditingSession: Sendable {
 struct ScreenshotPresentation {
     let session: ScreenshotEditingSession
     let capture: ScreenshotCapture
-    let image: NSImage
     let editor: ScreenshotEditorModel
     let onAction: (ScreenshotAction) -> Void
     /// 画布上拖选区手柄改裁剪的开关。截图与历史重编辑要它（那就是裁剪），
@@ -377,7 +376,6 @@ final class ScreenshotCaptureController {
     var editingPinnedCommittedData: Data?
     /// 上一次看到的屏幕排布，用来判断「屏幕真的变了」。
     var lastKnownScreenFrames: [CGRect] = []
-    var activeCaptureScreenFrame: CGRect?
     var sessionPhase: ScreenshotSessionPhase = .idle
     var activeSessionID: UUID?
     /// 当前这场编辑的动作出口（上层接的那条）。只有 `cancelActiveSession` 用它：

@@ -367,7 +367,7 @@ extension ShareStore {
                 outboundQueue?.activeTransferID = id
                 return
             case .busy:
-                restoreOutboundFile(next.name, at: next.index, batchID: batchID)
+                outboundQueue?.retry(next.index)
                 try? await Task.sleep(for: .milliseconds(400))
             case .unavailable:
                 try? FileManager.default.removeItem(at: sharedDirectory.appendingPathComponent(next.name))
@@ -377,13 +377,6 @@ extension ShareStore {
                 return
             }
         }
-    }
-
-    private func restoreOutboundFile(_ name: String, at index: Int, batchID: UUID) {
-        guard var queue = outboundQueue, queue.batchID == batchID else { return }
-        queue.pendingNames.insert(name, at: 0)
-        queue.nextIndex = index
-        outboundQueue = queue
     }
 
     private func continueOutboundQueue(after transfer: Transfer) {
@@ -412,10 +405,12 @@ extension ShareStore {
 
     private func upsert(_ transfer: Transfer) {
         guard !deletedIDs.contains(transfer.id) else { return }
-        let previousStatus = transfers.first(where: { $0.id == transfer.id })?.status
+        let previousStatus: TransferStatus?
         if let index = transfers.firstIndex(where: { $0.id == transfer.id }) {
+            previousStatus = transfers[index].status
             transfers[index] = transfer
         } else {
+            previousStatus = nil
             transfers.insert(transfer, at: 0)
         }
         if previousStatus != transfer.status {

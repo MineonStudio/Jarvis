@@ -37,12 +37,6 @@ actor MeetingAudioWaveformStore {
         self.cacheDirectory = cacheDirectory
     }
 
-    /// A waveform already computed, without waiting for anything.
-    func cached(for url: URL?) -> MeetingAudioWaveform? {
-        guard let url else { return nil }
-        return memory[Self.identifier(for: url)]
-    }
-
     /// Decodes on the caller's task rather than on a detached one: the decode is long, and
     /// this way leaving the meeting abandons it instead of burning a core for a view that
     /// is gone. Nothing is cached for a recording that was never read to the end.
@@ -104,15 +98,11 @@ actor MeetingAudioWaveformStore {
                 var value: Float = 0
                 for channel in 0 ..< channelCount {
                     let sample = abs(channels[channel][frame])
-                    if sample > value {
-                        value = sample
-                    }
+                    value = max(value, sample)
                 }
                 let offset = Double(processed + AVAudioFramePosition(frame))
                 let index = min(bucketCount - 1, Int(offset / framesPerBucket))
-                if value > peaks[index] {
-                    peaks[index] = value
-                }
+                peaks[index] = max(peaks[index], value)
             }
             processed += AVAudioFramePosition(frames)
         }

@@ -6,6 +6,9 @@ extension AppModel {
     func backfillImageText() {
         imageTextByHash = imageTextIndex.recognizedText
         for item in screenshotHistory {
+            if let hash = item.contentHash, imageTextByHash[hash] != nil {
+                continue
+            }
             enqueueImageText(
                 hash: item.contentHash,
                 fileURL: screenshotHistoryStore.fileURL(for: item),
@@ -31,8 +34,11 @@ extension AppModel {
         priority: Bool,
         screenshotID: UUID? = nil
     ) {
+        guard let screenshotID else {
+            imageTextIndex.enqueue(hash: hash, fileURL: fileURL, priority: priority)
+            return
+        }
         imageTextIndex.enqueue(hash: hash, fileURL: fileURL, priority: priority) { [weak self] resolved in
-            guard let screenshotID else { return }
             self?.bindScreenshotContentHash(id: screenshotID, hash: resolved)
         }
     }
@@ -45,14 +51,13 @@ extension AppModel {
     }
 
     func noteImageTextStored(hash: String, text: String) {
-        var updated = imageTextByHash
-        updated[hash] = text
-        imageTextByHash = updated
-        let keeping = referencedImageHashes()
-        guard keeping.contains(hash) else {
+        guard screenshotHistory.contains(where: { $0.contentHash == hash })
+            || clipboardItems.contains(where: { $0.kind == .image && $0.fingerprintValue == hash })
+        else {
             pruneUnreferencedImageText()
             return
         }
+        imageTextByHash[hash] = text
     }
 
     func pruneUnreferencedImageText() {

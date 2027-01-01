@@ -65,6 +65,7 @@ extension SettingsSection {
         case .general: "通知 开机自启 窗口拖拽布局 截图翻译语言包 新手引导 cg changgui general settings"
         case .appearance: "主题 强调色 颜色 深色 浅色 wg waiguan theme"
         case .wallpaperSources: "壁纸来源 密钥 api bzy bizhiyuan wallhaven"
+        case .desktopLabels: "桌面空间 桌面标签 编辑标签 桌面改名 mission control desktop labels"
         case .shortcuts: "热键 录屏 截图 屏幕录制 剪贴板 会议 窗口布局 kjj kuaijiejian shortcut"
         case .model: "ai api 密钥 接口 连接 会议 转写 mx moxing model"
         case .permissions: "麦克风 辅助功能 屏幕录制 录音 qx quanxian permissions"

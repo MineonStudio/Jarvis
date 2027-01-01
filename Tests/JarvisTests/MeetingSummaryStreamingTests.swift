@@ -182,7 +182,7 @@ private actor StreamingMeetingAPI: AITextCompletionAPI {
     private var plan: [Step]
     private var failFirstCall: AIAPIError?
     private var responsesByPromptFragment: [String: String]
-    private var defaultResponse: String
+    private let defaultResponse: String?
     private(set) var userPrompts: [String] = []
 
     var callCount: Int {
@@ -193,7 +193,7 @@ private actor StreamingMeetingAPI: AITextCompletionAPI {
         self.plan = plan
         failFirstCall = nil
         responsesByPromptFragment = [:]
-        defaultResponse = ""
+        defaultResponse = nil
     }
 
     init(
@@ -230,13 +230,13 @@ private actor StreamingMeetingAPI: AITextCompletionAPI {
     }
 
     func stream(
-        systemPrompt _: String,
-        userPrompt: String,
+        prompt: AIChatPrompt,
         configuration _: AIAPIConfiguration,
         options _: AICompletionOptions,
         policy _: AIStreamingPolicy,
         onEvent: @escaping @Sendable (AIStreamEvent) -> Void
     ) async throws -> String {
+        let userPrompt = prompt.user
         userPrompts.append(userPrompt)
         if let failure = failFirstCall {
             failFirstCall = nil
@@ -249,7 +249,7 @@ private actor StreamingMeetingAPI: AITextCompletionAPI {
         // Running past the plan is a failure of the test's expectations, not of the service;
         // keep answering so the assertions can describe what actually happened.
         guard !plan.isEmpty else {
-            let fallback = minutesStreamJSON(summary: paddedSummary("计划外的调用"))
+            let fallback = defaultResponse ?? minutesStreamJSON(summary: paddedSummary("计划外的调用"))
             onEvent(.content(fallback))
             return fallback
         }

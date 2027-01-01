@@ -1,180 +1,5 @@
 import Foundation
 
-enum ClipboardCacheCategory: String, CaseIterable, Identifiable {
-    case all
-    case favorites
-    case text
-    case image
-    case file
-    case video
-
-    var id: String {
-        rawValue
-    }
-
-    var title: String {
-        switch self {
-        case .all: "全部"
-        case .favorites: "收藏"
-        case .text: "文本"
-        case .image: "图片"
-        case .file: "文件"
-        case .video: "视频"
-        }
-    }
-
-    var icon: String? {
-        switch self {
-        case .all: "square.grid.2x2"
-        case .favorites: "star.fill"
-        case .text: ClipboardKind.text.icon
-        case .image: ClipboardKind.image.icon
-        case .file: ClipboardKind.file.icon
-        case .video: ClipboardKind.video.icon
-        }
-    }
-
-    func matches(_ item: ClipboardItem) -> Bool {
-        switch self {
-        case .all: true
-        case .favorites: item.isPinned
-        case .text: item.kind == .text
-        case .image: item.kind == .image
-        case .file: item.kind == .file
-        case .video: item.kind == .video
-        }
-    }
-}
-
-enum ClipboardCacheCleanupPeriod: String, CaseIterable, Identifiable {
-    case never
-    case threeDays
-    case sevenDays
-    case oneMonth
-    case halfYear
-
-    var id: String {
-        rawValue
-    }
-
-    var title: String {
-        switch self {
-        case .never: "不自动清理"
-        case .threeDays: "超过 3 天"
-        case .sevenDays: "超过 7 天"
-        case .oneMonth: "超过 1 个月"
-        case .halfYear: "超过半年"
-        }
-    }
-
-    var interval: TimeInterval {
-        switch self {
-        case .never: .infinity
-        case .threeDays: 3 * 24 * 60 * 60
-        case .sevenDays: 7 * 24 * 60 * 60
-        case .oneMonth: 30 * 24 * 60 * 60
-        case .halfYear: 182 * 24 * 60 * 60
-        }
-    }
-
-    var cutoffDate: Date? {
-        guard self != .never else { return nil }
-        return Date().addingTimeInterval(-interval)
-    }
-}
-
-enum SharedCacheAdmission {
-    static func allows(usedBytes: Int64, capacityBytes: Int64, incomingBytes: Int64) -> Bool {
-        guard incomingBytes >= 0, capacityBytes > 0 else { return false }
-        guard usedBytes <= capacityBytes else { return false }
-        return incomingBytes <= capacityBytes - usedBytes
-    }
-
-    /// 一次截图会落两份：历史 PNG，以及被整文件替换的 latest-screenshot.png。
-    /// 旧的 latest 不计入占用；正在覆盖的那张历史图从占用里扣掉。
-    static func screenshotSaveFits(
-        clipboardBytes: Int64,
-        historyBytes: Int64,
-        replacingHistoryBytes: Int64,
-        imageBytes: Int64,
-        capacityBytes: Int64
-    ) -> Bool {
-        guard imageBytes >= 0 else { return false }
-        let (incoming, overflowed) = imageBytes.multipliedReportingOverflow(by: 2)
-        if overflowed {
-            return false
-        }
-        let retainedHistory = max(0, historyBytes - max(0, replacingHistoryBytes))
-        let retained = max(0, clipboardBytes) + retainedHistory
-        return allows(
-            usedBytes: retained,
-            capacityBytes: capacityBytes,
-            incomingBytes: incoming
-        )
-    }
-}
-
-struct ClipboardCacheUsage: Equatable, Sendable {
-    let usedBytes: Int64
-    let capacityBytes: Int64
-    let fileCount: Int
-    var clipboardBytes: Int64 = 0
-    var screenshotBytes: Int64 = 0
-
-    var fraction: Double {
-        guard capacityBytes > 0 else { return 1 }
-        guard usedBytes < capacityBytes else { return 1 }
-        return max(Double(usedBytes) / Double(capacityBytes), 0)
-    }
-
-    var isOverCapacity: Bool {
-        usedBytes > capacityBytes
-    }
-}
-
-struct ClipboardCacheAudit: Codable, Equatable, Sendable {
-    let historyCount: Int
-    let referenceCount: Int
-    let missingReferenceCount: Int
-    let missingByKind: [String: Int]
-    let missingByReferenceType: [String: Int]
-    let unusableRecordCount: Int
-    let cacheFileCount: Int
-    let cacheBytes: Int64
-    let capacityBytes: Int64
-
-    var usableRecordCount: Int {
-        max(historyCount - unusableRecordCount, 0)
-    }
-
-    func logFields(autoCleanupEnabled: Bool) -> [String: String] {
-        [
-            "historyCount": String(historyCount),
-            "referenceCount": String(referenceCount),
-            "missingReferenceCount": String(missingReferenceCount),
-            "missingByKind": missingByKind
-                .sorted { $0.key < $1.key }
-                .map { "\($0.key):\($0.value)" }
-                .joined(separator: ","),
-            "missingByReferenceType": missingByReferenceType
-                .sorted { $0.key < $1.key }
-                .map { "\($0.key):\($0.value)" }
-                .joined(separator: ","),
-            "usableRecordCount": String(usableRecordCount),
-            "unusableRecordCount": String(unusableRecordCount),
-            "cacheFileCount": String(cacheFileCount),
-            "cacheBytes": String(cacheBytes),
-            "capacityBytes": String(capacityBytes),
-            "autoCleanupEnabled": String(autoCleanupEnabled)
-        ]
-    }
-}
-
-struct ClipboardCacheMigration {
-    let items: [ClipboardItem]
-    let legacyPaths: [String]
-}
-
 final class ClipboardCacheStore: @unchecked Sendable {
     static let defaultMaximumBytes: Int64 = 5 * 1024 * 1024 * 1024
     static let minimumMaximumBytes: Int64 = 256 * 1024 * 1024
@@ -185,7 +10,7 @@ final class ClipboardCacheStore: @unchecked Sendable {
     private static let directoryKey = "jarvis.clipboard.cache.directory"
     private static let maximumBytesKey = "jarvis.clipboard.cache.maximum-bytes"
 
-    private let fileManager: FileManager
+    let fileManager: FileManager
     private let defaults: UserDefaults
     private let lock = NSLock()
     private var directoryURL: URL
@@ -216,6 +41,10 @@ final class ClipboardCacheStore: @unchecked Sendable {
                 "capacityBytes": String(maximumBytes)
             ]
         )
+    }
+
+    func withLockedDirectory<T>(_ body: (URL) -> T) -> T {
+        lock.withLock { body(directoryURL) }
     }
 
     var currentDirectoryURL: URL {
@@ -302,7 +131,9 @@ final class ClipboardCacheStore: @unchecked Sendable {
             )
         }
     }
+}
 
+extension ClipboardCacheStore {
     func storeFile(_ sourceURL: URL, fileSize: Int64) -> String? {
         let operationID = JarvisLog.operationID()
         let startedAt = Date()
@@ -454,241 +285,9 @@ final class ClipboardCacheStore: @unchecked Sendable {
         }
     }
 
-    private func removeStoredFile(atPath path: String) {
-        let operationID = JarvisLog.operationID()
-        do {
-            try fileManager.removeItem(atPath: path)
-            JarvisLog.info(
-                category: .clipboard,
-                event: "cache.fileDelete.complete",
-                operationID: operationID,
-                result: "success",
-                fields: ["path": JarvisLogRedactor.path(path)]
-            )
-        } catch CocoaError.fileNoSuchFile {
-            JarvisLog.notice(
-                category: .clipboard,
-                event: "cache.fileDelete.complete",
-                operationID: operationID,
-                result: "alreadyMissing",
-                fields: ["path": JarvisLogRedactor.path(path)]
-            )
-        } catch {
-            JarvisLog.error(
-                category: .clipboard,
-                event: "cache.fileDelete.failed",
-                error: error,
-                operationID: operationID,
-                fields: ["path": JarvisLogRedactor.path(path)]
-            )
-        }
-    }
-
-    func removeLegacyFiles(
-        atPaths paths: [String],
-        ownedBy previousDirectory: URL? = nil,
-        reason: String = "legacyCleanup"
-    ) {
-        guard !paths.isEmpty else { return }
-        let root = previousDirectory ?? currentDirectoryURL
-        let ownedPaths = paths.filter {
-            isOwnedFileURL(URL(fileURLWithPath: $0), in: root)
-        }
-        JarvisLog.debug(
-            category: .clipboard,
-            event: "cache.legacyDelete.begin",
-            fields: [
-                "pathCount": String(paths.count),
-                "reason": reason
-            ]
-        )
-        for path in ownedPaths {
-            removeStoredFile(atPath: path)
-        }
-        JarvisLog.info(
-            category: .clipboard,
-            event: "cache.legacyDelete.complete",
-            result: "success",
-            fields: [
-                "pathCount": String(ownedPaths.count),
-                "skippedPathCount": String(paths.count - ownedPaths.count),
-                "reason": reason
-            ]
-        )
-    }
-
-    /// Removes only files owned by the configured cache directory.
-    /// External source files referenced by clipboard history are never touched.
-    @discardableResult
-    func removeManagedFiles(for items: [ClipboardItem], reason: String = "manual") -> Bool {
-        removeManagedFilesReportingBytes(for: items, reason: reason).succeeded
-    }
-
-    /// 同 `removeManagedFiles`，另外回报释放了多少字节。
-    ///
-    /// 淘汰缓存时删一条就要更新一次用量，而 `usage()` 会递归枚举整个缓存目录——
-    /// 淘汰 30 条就是 31 次全目录扫描，全在主线程上。删除时本来就要 stat 每个文件，
-    /// 顺手量一下大小，调用方做减法就够了。
-    func removeManagedFilesReportingBytes(
-        for items: [ClipboardItem],
-        reason: String = "manual"
-    ) -> (succeeded: Bool, freedBytes: Int64, removedFileCount: Int) {
-        let operationID = JarvisLog.operationID()
-        let result = lock.withLock {
-            var succeeded = true
-            var removedFileCount = 0
-            var freedBytes: Int64 = 0
-            for item in items {
-                for url in managedFileURLsLocked(for: item) {
-                    guard fileManager.fileExists(atPath: url.path) else { continue }
-                    let size = (try? fileManager.attributesOfItem(atPath: url.path)[.size])
-                        .flatMap { $0 as? NSNumber }?.int64Value ?? 0
-                    do {
-                        try fileManager.removeItem(at: url)
-                        removedFileCount += 1
-                        freedBytes += size
-                    } catch {
-                        succeeded = false
-                        JarvisLog.error(
-                            category: .clipboard,
-                            event: "cache.delete.failed",
-                            error: error,
-                            operationID: operationID,
-                            fields: [
-                                "reason": reason,
-                                "kind": item.kind.rawValue
-                            ]
-                        )
-                    }
-                }
-            }
-            return (
-                succeeded
-                    && items.allSatisfy { managedFileURLsLocked(for: $0).allSatisfy { !fileManager.fileExists(atPath: $0.path) } },
-                freedBytes,
-                removedFileCount
-            )
-        }
-        JarvisLog.info(
-            category: .clipboard,
-            event: "cache.delete.complete",
-            operationID: operationID,
-            result: result.0 ? "success" : "partialFailure",
-            fields: [
-                "reason": reason,
-                "itemCount": String(items.count),
-                "fileCount": String(result.2),
-                "bytes": String(result.1)
-            ]
-        )
-        return (result.0, result.1, result.2)
-    }
-
-    /// #19 说明：生产代码暂无调用方，但 ClipboardTests 有 4 个用例钉住其行为，
-    /// 故保留。与 `hasManagedReferences(for:)` 的区别：本函数要求文件真实存在；
-    /// 后者只要求路径仍在缓存目录名下（文件被外部清掉也算 true，供清理逻辑用）。
-    /// 选型时别混用。
-    func hasManagedFiles(for item: ClipboardItem) -> Bool {
-        lock.withLock {
-            managedFileURLsLocked(for: item).contains { fileManager.fileExists(atPath: $0.path) }
-        }
-    }
-
-    /// Returns whether the history item still points at a path owned by the
-    /// configured cache directory, even when that file has already gone
-    /// missing. Cleanup needs this distinction so stale history records can
-    /// be removed after the cache directory was cleared externally.
-    func hasManagedReferences(for item: ClipboardItem) -> Bool {
-        lock.withLock {
-            !managedFileURLsLocked(for: item).isEmpty
-        }
-    }
-
-    @discardableResult
-    func removeOrphanedManagedFiles(
-        referencedPaths: Set<String>,
-        olderThan: Date? = nil,
-        reason: String = "orphanCleanup"
-    ) -> Bool {
-        let operationID = JarvisLog.operationID()
-        let removed: (Bool, Int) = lock.withLock {
-            guard let enumerator = fileManager.enumerator(
-                at: directoryURL,
-                includingPropertiesForKeys: [.isRegularFileKey, .contentModificationDateKey],
-                options: [.skipsHiddenFiles]
-            ) else {
-                return (false, 0)
-            }
-
-            let referenced = Set(referencedPaths.map { URL(fileURLWithPath: $0).standardizedFileURL.path })
-            var didRemove = false
-            var removedFileCount = 0
-            for case let url as URL in enumerator {
-                let standardizedURL = url.standardizedFileURL
-                guard
-                    Self.isManagedFilename(standardizedURL.lastPathComponent),
-                    !referenced.contains(standardizedURL.path),
-                    let values = try? standardizedURL.resourceValues(
-                        forKeys: [.isRegularFileKey, .contentModificationDateKey]
-                    ),
-                    values.isRegularFile == true,
-                    (olderThan.map { (values.contentModificationDate ?? .distantFuture) < $0 } ?? true)
-                else {
-                    continue
-                }
-
-                do {
-                    try fileManager.removeItem(at: standardizedURL)
-                    didRemove = true
-                    removedFileCount += 1
-                } catch {
-                    JarvisLog.error(
-                        category: .clipboard,
-                        event: "cache.orphanDelete.failed",
-                        error: error,
-                        operationID: operationID,
-                        fields: ["reason": reason]
-                    )
-                }
-            }
-            return (didRemove, removedFileCount)
-        }
-        JarvisLog.info(
-            category: .clipboard,
-            event: "cache.orphanDelete.complete",
-            operationID: operationID,
-            result: "success",
-            fields: [
-                "reason": reason,
-                "fileCount": String(removed.1)
-            ]
-        )
-        return removed.0
-    }
-
-    private func managedFileURLsLocked(for item: ClipboardItem) -> [URL] {
-        let paths = item.cachePaths
-        return paths.compactMap { (path: String) -> URL? in
-            let url = URL(fileURLWithPath: path).standardizedFileURL
-            guard isOwnedFileURL(url, in: directoryURL) else { return nil }
-            guard item.isStoredCopy || Self.isManagedFilename(url.lastPathComponent) else {
-                return nil
-            }
-            return url
-        }.reduce(into: [URL]()) { (result: inout [URL], url: URL) in
-            if !result.contains(url) {
-                result.append(url)
-            }
-        }
-    }
-
-    private static func isManagedFilename(_ filename: String) -> Bool {
-        filename.hasPrefix("item-") || filename.hasPrefix("migrated-")
-    }
-
     /// Both the supplied path and its resolved target must belong to the
     /// cache. This also rejects a cache subdirectory symlinked outside it.
-    private func isOwnedFileURL(_ url: URL, in directory: URL) -> Bool {
+    func isOwnedFileURL(_ url: URL, in directory: URL) -> Bool {
         let root = directory.standardizedFileURL
         let candidate = url.standardizedFileURL
         guard candidate.path.hasPrefix(root.path + "/"),
@@ -696,7 +295,9 @@ final class ClipboardCacheStore: @unchecked Sendable {
         else { return false }
         return (try? candidate.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) != true
     }
+}
 
+extension ClipboardCacheStore {
     func migrateManagedFiles(
         for items: [ClipboardItem],
         to newDirectoryURL: URL
@@ -733,61 +334,16 @@ final class ClipboardCacheStore: @unchecked Sendable {
                 var oldPaths: [String] = []
 
                 do {
+                    let paths: [WritableKeyPath<ClipboardItem, String?>] = [\.textPath, \.imagePath, \.filePath, \.thumbnailPath]
                     for index in migratedItems.indices {
-                        var item = migratedItems[index]
-                        if let textPath = item.textPath,
-                           let migration = try copyManagedFile(
-                               textPath,
-                               from: oldDirectoryURL,
-                               to: destinationDirectoryURL
-                           )
-                        {
-                            item.textPath = migration.path
-                            if migration.didCopy {
-                                copiedPaths.append(migration.path)
-                            }
-                            oldPaths.append(textPath)
+                        for key in paths {
+                            guard let original = migratedItems[index][keyPath: key],
+                                  let copy = try copyManagedFile(original, from: oldDirectoryURL, to: destinationDirectoryURL)
+                            else { continue }
+                            migratedItems[index][keyPath: key] = copy
+                            copiedPaths.append(copy)
+                            oldPaths.append(original)
                         }
-                        if let imagePath = item.imagePath,
-                           let migration = try copyManagedFile(
-                               imagePath,
-                               from: oldDirectoryURL,
-                               to: destinationDirectoryURL
-                           )
-                        {
-                            item.imagePath = migration.path
-                            if migration.didCopy {
-                                copiedPaths.append(migration.path)
-                            }
-                            oldPaths.append(imagePath)
-                        }
-                        if let filePath = item.filePath,
-                           let migration = try copyManagedFile(
-                               filePath,
-                               from: oldDirectoryURL,
-                               to: destinationDirectoryURL
-                           )
-                        {
-                            item.filePath = migration.path
-                            if migration.didCopy {
-                                copiedPaths.append(migration.path)
-                            }
-                            oldPaths.append(filePath)
-                        }
-                        if let thumbnailPath = item.thumbnailPath,
-                           let migration = try copyManagedFile(
-                               thumbnailPath,
-                               from: oldDirectoryURL,
-                               to: destinationDirectoryURL
-                           )
-                        {
-                            item.thumbnailPath = migration.path
-                            if migration.didCopy {
-                                copiedPaths.append(migration.path)
-                            }
-                            oldPaths.append(thumbnailPath)
-                        }
-                        migratedItems[index] = item
                     }
 
                     directoryURL = destinationDirectoryURL
@@ -827,7 +383,7 @@ final class ClipboardCacheStore: @unchecked Sendable {
         _ path: String,
         from oldDirectoryURL: URL,
         to destinationDirectoryURL: URL
-    ) throws -> (path: String, didCopy: Bool)? {
+    ) throws -> String? {
         let sourceURL = URL(fileURLWithPath: path).standardizedFileURL
         guard
             isOwnedFileURL(sourceURL, in: oldDirectoryURL),
@@ -848,7 +404,7 @@ final class ClipboardCacheStore: @unchecked Sendable {
             )
         }
         try fileManager.copyItem(at: sourceURL, to: destinationURL)
-        return (destinationURL.path, true)
+        return destinationURL.path
     }
 
     private func makeDestinationLocked(extension fileExtension: String) -> URL? {
@@ -929,31 +485,5 @@ private extension NSLock {
         lock()
         defer { unlock() }
         return try body()
-    }
-}
-
-/// 缓存容量的文字表述与比例。
-///
-/// 原本长在设置卡片里，视图层不该承担这个，而 `ClipboardCacheStore` 才是定义这些
-/// 容量含义的地方。
-enum ClipboardCacheFormatting {
-    static func byteDescription(_ bytes: Int64) -> String {
-        let formatter = ByteCountFormatter()
-        formatter.countStyle = .file
-        formatter.includesUnit = true
-        formatter.includesCount = true
-        return formatter.string(fromByteCount: bytes)
-    }
-
-    /// 容量上限用整 GB 表述更易读，最小档则固定写成 256 MB。
-    static func capacityDescription(_ bytes: Int64) -> String {
-        if bytes == ClipboardCacheStore.minimumMaximumBytes {
-            return "256 MB"
-        }
-        let gigabyte: Int64 = 1024 * 1024 * 1024
-        if bytes % gigabyte == 0 {
-            return "\(bytes / gigabyte) GB"
-        }
-        return byteDescription(bytes)
     }
 }

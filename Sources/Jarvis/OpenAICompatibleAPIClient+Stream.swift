@@ -5,8 +5,7 @@ extension OpenAICompatibleAPIClient {
     /// a server that ignores `stream` is read as a plain completion instead, and a stalled
     /// connection is abandoned on the policy's deadlines instead of waiting forever.
     func stream(
-        systemPrompt: String,
-        userPrompt: String,
+        prompt: AIChatPrompt,
         configuration: AIAPIConfiguration,
         options: AICompletionOptions,
         policy: AIStreamingPolicy,
@@ -23,7 +22,14 @@ extension OpenAICompatibleAPIClient {
         let sink = AIStreamSink(onEvent: onEvent)
         let startedAt = ProcessInfo.processInfo.systemUptime
         let requestID = JarvisLog.operationID()
-        let resumption = AIStreamingLatencyHistory.shared
+        let request = StreamAttemptRequest(
+            endpoint: endpoint,
+            systemPrompt: prompt.system,
+            userPrompt: prompt.user,
+            configuration: configuration,
+            options: options,
+            policy: policy
+        )
         JarvisLog.notice(
             category: .network,
             event: "ai.stream.request",
@@ -39,73 +45,7 @@ extension OpenAICompatibleAPIClient {
         )
 
         do {
-            let content = try await withThrowingTaskGroup(of: StreamAttemptOutcome.self) { group in
-                let attemptCount = policy.hedgingEnabled ? 2 : 1
-                for id in 0 ..< attemptCount {
-                    group.addTask { [self] in
-                        if id > 0 {
-                            // A duplicate request only makes sense while the first one is silent.
-                            try await Task.sleep(for: .seconds(policy.hedgeDelay))
-                            if await sink.hasProducedEvent {
-                                return .skipped
-                            }
-                        }
-                        do {
-                            let text = try await runStreamAttempt(
-                                StreamAttemptRequest(
-                                    endpoint: endpoint,
-                                    systemPrompt: systemPrompt,
-                                    userPrompt: userPrompt,
-                                    configuration: configuration,
-                                    options: options,
-                                    policy: policy
-                                ),
-                                attemptID: id,
-                                sink: sink,
-                                history: resumption
-                            )
-                            return .finished(text)
-                        } catch is CancellationError {
-                            return .skipped
-                        } catch {
-                            return .failed(error)
-                        }
-                    }
-                }
-                group.addTask {
-                    try await Self.watchStream(sink: sink, policy: policy, startedAt: startedAt)
-                    return .watchdog
-                }
-
-                var remainingAttempts = attemptCount
-                var failures: [Error] = []
-                for try await outcome in group {
-                    switch outcome {
-                    case let .finished(text):
-                        group.cancelAll()
-                        return text
-                    case .watchdog:
-                        continue
-                    case .skipped:
-                        remainingAttempts -= 1
-                    case let .failed(error):
-                        failures.append(error)
-                        remainingAttempts -= 1
-                        // A provider that refused will refuse the duplicate too.
-                        if case AIAPIError.server = error {
-                            remainingAttempts = 0
-                        }
-                    }
-                    // Report what actually went wrong as soon as nothing is left running.
-                    // Waiting on the watchdog instead would relabel a refusal, a bad key or
-                    // a truncated answer as a stall a minute later.
-                    guard remainingAttempts > 0 else {
-                        group.cancelAll()
-                        throw failures.first ?? AIAPIError.invalidTransportResponse
-                    }
-                }
-                throw failures.first ?? AIAPIError.invalidTransportResponse
-            }
+            let content = try await raceAttempts(request, sink: sink, startedAt: startedAt)
             JarvisLog.notice(
                 category: .network,
                 event: "ai.stream.complete",
@@ -136,6 +76,74 @@ extension OpenAICompatibleAPIClient {
                 ]
             )
             throw error
+        }
+    }
+
+    private func raceAttempts(_ request: StreamAttemptRequest, sink: AIStreamSink, startedAt: TimeInterval) async throws -> String {
+        let policy = request.policy
+        return try await withThrowingTaskGroup(of: StreamAttemptOutcome.self) { group in
+            let attemptCount = policy.hedgingEnabled ? 2 : 1
+            for id in 0 ..< attemptCount {
+                group.addTask { [self] in
+                    try await attempt(request, id: id, sink: sink)
+                }
+            }
+            group.addTask {
+                try await Self.watchStream(sink: sink, policy: policy, startedAt: startedAt)
+                return .watchdog
+            }
+
+            var remainingAttempts = attemptCount
+            var failures: [Error] = []
+            for try await outcome in group {
+                switch outcome {
+                case let .finished(text):
+                    group.cancelAll()
+                    return text
+                case .watchdog:
+                    continue
+                case .skipped:
+                    remainingAttempts -= 1
+                case let .failed(error):
+                    failures.append(error)
+                    remainingAttempts -= 1
+                    // A provider that refused will refuse the duplicate too.
+                    if case AIAPIError.server = error {
+                        remainingAttempts = 0
+                    }
+                }
+                // Report what actually went wrong as soon as nothing is left running.
+                // Waiting on the watchdog instead would relabel a refusal, a bad key or
+                // a truncated answer as a stall a minute later.
+                guard remainingAttempts > 0 else {
+                    group.cancelAll()
+                    throw failures.first ?? AIAPIError.invalidTransportResponse
+                }
+            }
+            throw failures.first ?? AIAPIError.invalidTransportResponse
+        }
+    }
+
+    private func attempt(_ request: StreamAttemptRequest, id: Int, sink: AIStreamSink) async throws -> StreamAttemptOutcome {
+        if id > 0 {
+            // A duplicate request only makes sense while the first one is silent.
+            try await Task.sleep(for: .seconds(request.policy.hedgeDelay))
+            if await sink.hasProducedEvent {
+                return .skipped
+            }
+        }
+        do {
+            let text = try await runStreamAttempt(
+                request,
+                attemptID: id,
+                sink: sink,
+                history: .shared
+            )
+            return .finished(text)
+        } catch is CancellationError {
+            return .skipped
+        } catch {
+            return .failed(error)
         }
     }
 

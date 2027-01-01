@@ -55,16 +55,7 @@ struct MeetingMinutesStreamDecoder {
     private mutating func append(_ token: JSONStreamTokenizer.Token, to events: inout [Event]) {
         switch token.kind {
         case let .key(name):
-            if !stack.isEmpty, stack[stack.count - 1].isObject {
-                if stack.count == 1 {
-                    sawRootKey = true
-                }
-                stack[stack.count - 1].pendingKey = name
-                if stack.count == 1, Self.overviewKeys.contains(name), sawOverviewValue {
-                    sawOverviewValue = false
-                    events.append(.overviewRestarted)
-                }
-            }
+            appendKey(name, into: &events)
 
         case .objectStart, .arrayStart:
             if token.kind == .objectStart, let kind = elementKind() {
@@ -89,6 +80,19 @@ struct MeetingMinutesStreamDecoder {
 
         case .stringEnd, .scalar:
             clearPendingKey()
+        }
+    }
+
+    private mutating func appendKey(_ name: String, into events: inout [Event]) {
+        if !stack.isEmpty, stack[stack.count - 1].isObject {
+            if stack.count == 1 {
+                sawRootKey = true
+            }
+            stack[stack.count - 1].pendingKey = name
+            if stack.count == 1, Self.overviewKeys.contains(name), sawOverviewValue {
+                sawOverviewValue = false
+                events.append(.overviewRestarted)
+            }
         }
     }
 
@@ -199,28 +203,19 @@ struct JSONStreamTokenizer {
             return
         }
         switch character {
-        case "{":
+        case "{", "[":
             flushDecoded(into: &tokens)
             inScalar = false
-            tokens.append(Token(kind: .objectStart, endOffset: offset))
-            containers.append(.object)
-            expectingKey = true
-        case "[":
+            let isObject = character == "{"
+            tokens.append(Token(kind: isObject ? .objectStart : .arrayStart, endOffset: offset))
+            containers.append(isObject ? .object : .array)
+            expectingKey = isObject
+        case "}", "]":
             flushDecoded(into: &tokens)
             inScalar = false
-            tokens.append(Token(kind: .arrayStart, endOffset: offset))
-            containers.append(.array)
-            expectingKey = false
-        case "}":
-            flushDecoded(into: &tokens)
-            inScalar = false
-            tokens.append(Token(kind: .objectEnd, endOffset: offset))
-            close(.object)
-        case "]":
-            flushDecoded(into: &tokens)
-            inScalar = false
-            tokens.append(Token(kind: .arrayEnd, endOffset: offset))
-            close(.array)
+            let isObject = character == "}"
+            tokens.append(Token(kind: isObject ? .objectEnd : .arrayEnd, endOffset: offset))
+            close(isObject ? .object : .array)
         case "\"":
             flushDecoded(into: &tokens)
             inScalar = false
@@ -245,6 +240,18 @@ struct JSONStreamTokenizer {
         }
     }
 
+    private mutating func appendEscape(_ character: Character) {
+        switch character {
+        case "n": decoded += "\n"
+        case "t": decoded += "\t"
+        case "r": decoded += "\r"
+        case "b": decoded += "\u{8}"
+        case "f": decoded += "\u{c}"
+        case "u": pendingUnicode = ""
+        default: decoded += String(character)
+        }
+    }
+
     private mutating func stepInString(_ character: Character, into tokens: inout [Token]) {
         if let digits = pendingUnicode {
             guard character.isHexDigit else {
@@ -264,15 +271,7 @@ struct JSONStreamTokenizer {
         }
         if escaping {
             escaping = false
-            switch character {
-            case "n": decoded += "\n"
-            case "t": decoded += "\t"
-            case "r": decoded += "\r"
-            case "b": decoded += "\u{8}"
-            case "f": decoded += "\u{c}"
-            case "u": pendingUnicode = ""
-            default: decoded += String(character)
-            }
+            appendEscape(character)
             return
         }
         switch character {

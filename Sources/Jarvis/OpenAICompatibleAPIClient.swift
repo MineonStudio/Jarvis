@@ -69,28 +69,9 @@ struct OpenAICompatibleAPIClient: AITextCompletionAPI, AIAPIConnectionTesting, S
         configuration: AIAPIConfiguration,
         options: AICompletionOptions
     ) async throws -> String {
-        guard configuration.isConfigured else { throw AIAPIError.missingConfiguration }
-        guard let endpoint = Self.normalizedEndpointURL(
-            from: configuration.endpoint,
-            provider: configuration.provider
-        ) else {
-            throw AIAPIError.invalidEndpoint
-        }
-
-        var request = URLRequest(url: endpoint)
-        request.httpMethod = "POST"
-        request.timeoutInterval = max(1, options.timeoutSeconds)
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        Self.applyAuthentication(to: &request, configuration: configuration)
-        let requestBody = try JSONSerialization.data(
-            withJSONObject: Self.completionBody(
-                systemPrompt: systemPrompt,
-                userPrompt: userPrompt,
-                configuration: configuration,
-                options: options
-            )
+        let request = try makeCompletionRequest(
+            systemPrompt: systemPrompt, userPrompt: userPrompt, configuration: configuration, options: options
         )
-        request.httpBody = requestBody
 
         let requestID = JarvisLog.operationID()
         let startedAt = ProcessInfo.processInfo.systemUptime
@@ -98,7 +79,7 @@ struct OpenAICompatibleAPIClient: AITextCompletionAPI, AIAPIConnectionTesting, S
             "task": options.task,
             "provider": configuration.provider.rawValue,
             "model": configuration.model,
-            "requestBytes": String(requestBody.count),
+            "requestBytes": String(request.httpBody?.count ?? 0),
             "timeoutSeconds": String(Int(request.timeoutInterval))
         ]
         JarvisLog.notice(
@@ -182,9 +163,7 @@ struct OpenAICompatibleAPIClient: AITextCompletionAPI, AIAPIConnectionTesting, S
                 ["role": "user", "content": userPrompt]
             ]
         ]
-        if options.responseFormat == .jsonObject {
-            body["response_format"] = ["type": "json_object"]
-        }
+        body["response_format"] = ["type": "json_object"]
         if let maxOutputTokens = options.maxOutputTokens {
             body["max_tokens"] = maxOutputTokens
         }
@@ -192,5 +171,35 @@ struct OpenAICompatibleAPIClient: AITextCompletionAPI, AIAPIConnectionTesting, S
             body["thinking"] = ["type": "disabled"]
         }
         return body
+    }
+}
+
+extension OpenAICompatibleAPIClient {
+    private func makeCompletionRequest(
+        systemPrompt: String, userPrompt: String, configuration: AIAPIConfiguration, options: AICompletionOptions
+    ) throws -> URLRequest {
+        guard configuration.isConfigured else { throw AIAPIError.missingConfiguration }
+        guard let endpoint = Self.normalizedEndpointURL(
+            from: configuration.endpoint,
+            provider: configuration.provider
+        ) else {
+            throw AIAPIError.invalidEndpoint
+        }
+
+        var request = URLRequest(url: endpoint)
+        request.httpMethod = "POST"
+        request.timeoutInterval = max(1, options.timeoutSeconds)
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        Self.applyAuthentication(to: &request, configuration: configuration)
+        let requestBody = try JSONSerialization.data(
+            withJSONObject: Self.completionBody(
+                systemPrompt: systemPrompt,
+                userPrompt: userPrompt,
+                configuration: configuration,
+                options: options
+            )
+        )
+        request.httpBody = requestBody
+        return request
     }
 }

@@ -19,27 +19,33 @@ enum DownloadOfferResult: Equatable {
 struct OutboundFileQueue: Equatable {
     let deviceIP: String
     let batchID: UUID
-    let total: Int
+    var total: Int {
+        fileNames.count
+    }
+
     let fileNames: [String]
-    var pendingNames: [String]
-    var nextIndex: Int
+    var pendingNames: ArraySlice<String> {
+        fileNames.dropFirst(nextIndex - 1)
+    }
+
+    private var nextIndex = 1
     var activeTransferID: UUID?
 
     init(deviceIP: String, names: [String]) {
         self.deviceIP = deviceIP
         batchID = UUID()
-        total = names.count
         fileNames = names
-        pendingNames = names
-        nextIndex = 1
-        activeTransferID = nil
     }
 
     mutating func takeNext() -> (name: String, index: Int)? {
-        guard !pendingNames.isEmpty, nextIndex <= total else { return nil }
-        let name = pendingNames.removeFirst()
+        guard let name = pendingNames.first else { return nil }
         let index = nextIndex
         nextIndex += 1
         return (name, index)
+    }
+
+    mutating func retry(_ index: Int) {
+        guard index > 0, index == nextIndex - 1 else { return }
+        nextIndex = index
     }
 }

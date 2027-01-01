@@ -71,11 +71,10 @@ final class MainThreadHealthMonitor {
         }
     }
 
-    func stop() {
-        guard let observer else { return }
-        CFRunLoopRemoveObserver(CFRunLoopGetMain(), observer, .commonModes)
-        self.observer = nil
-        activeSince = nil
+    isolated deinit {
+        if let observer {
+            CFRunLoopRemoveObserver(CFRunLoopGetMain(), observer, .commonModes)
+        }
     }
 }
 

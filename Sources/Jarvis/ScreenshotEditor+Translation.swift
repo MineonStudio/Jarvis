@@ -343,8 +343,6 @@ extension ScreenshotEditorModel {
             rememberTranslationSources(group.blocks)
             pendingAppleTranslationJob = ScreenshotAppleTranslationJob(
                 generation: generation,
-                source: group.source,
-                target: targetLanguage,
                 blocks: group.blocks
             )
             appleTranslationJobContinuation = continuation

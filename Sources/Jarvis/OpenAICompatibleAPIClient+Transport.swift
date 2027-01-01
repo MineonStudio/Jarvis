@@ -101,7 +101,7 @@ extension OpenAICompatibleAPIClient {
             // Either an ordinary completion envelope, or a stream from a server that did
             // not label it. Read the body once and tell the two apart.
             let data = try await Self.collectBody(bytes)
-            let text = String(decoding: data, as: UTF8.self)
+            guard let text = String(data: data, encoding: .utf8) else { throw AIAPIError.invalidTransportResponse }
             if text.contains("data:") {
                 for line in text.split(separator: "\n", omittingEmptySubsequences: false) {
                     try await handle(line: String(line))

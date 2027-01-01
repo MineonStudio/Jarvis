@@ -118,9 +118,13 @@ final class HomeDashboardTests: XCTestCase {
     }
 
     func testNetworkRatesRejectCounterResetsAndZeroIntervals() {
-        XCTAssertEqual(HomeSystemSampler.rate(previous: 100, current: 1100, elapsed: 2), 500)
-        XCTAssertNil(HomeSystemSampler.rate(previous: 1100, current: 100, elapsed: 2))
-        XCTAssertNil(HomeSystemSampler.rate(previous: 100, current: 1100, elapsed: 0))
+        var sampler = NetworkRateSampler()
+        let first: [UInt16: NetworkRateSampler.Counters] = [1: .init(sent: 100, received: 10)]
+        let second: [UInt16: NetworkRateSampler.Counters] = [1: .init(sent: 1100, received: 210)]
+        XCTAssertNil(sampler.sample(interfaces: first, at: 0))
+        XCTAssertEqual(sampler.sample(interfaces: second, at: 2), NetworkRates(upload: 500, download: 100))
+        XCTAssertNil(sampler.sample(interfaces: first, at: 3))
+        XCTAssertNil(sampler.sample(interfaces: second, at: 3))
     }
 
     func testDiskUsedAndPercentageShareTheSameCapacity() {

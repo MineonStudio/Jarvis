@@ -8,7 +8,6 @@ protocol MeetingTranscribing: Sendable {
         language: MeetingLanguage,
         progress: @escaping @Sendable (MeetingProcessingStage, Double) -> Void
     ) async throws -> MeetingTranscriptionResult
-    func releaseCachedModels() async
 }
 
 actor SherpaMeetingTranscriptionService: MeetingTranscribing {
@@ -60,8 +59,6 @@ actor SherpaMeetingTranscriptionService: MeetingTranscribing {
         progress(.diarizing, 1)
         return transcript.result()
     }
-
-    func releaseCachedModels() async { /* Subprocesses release native models on exit. */ }
 }
 
 enum MeetingTrackFailure {

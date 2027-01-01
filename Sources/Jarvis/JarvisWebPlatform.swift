@@ -361,11 +361,6 @@ final class JarvisWebPlatformController: NSObject, ObservableObject {
         loadState == .loading
     }
 
-    var loadError: String? {
-        guard case let .failed(message) = loadState else { return nil }
-        return message
-    }
-
     private var canGoBackObservation: NSKeyValueObservation?
     private var canGoForwardObservation: NSKeyValueObservation?
     private var fullscreenObservation: NSKeyValueObservation?

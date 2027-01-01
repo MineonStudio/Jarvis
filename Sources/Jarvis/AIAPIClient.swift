@@ -13,7 +13,6 @@ struct AIAPIConfiguration: Equatable, Sendable {
     static let legacyEndpointKey = "jarvis.screenshot.translation.endpoint"
     static let legacyModelKey = "jarvis.screenshot.translation.model"
     static let defaultEndpoint = "https://api.openai.com/v1/chat/completions"
-    static let defaultBaseURL = "https://api.openai.com/v1"
     static let defaultModel = "gpt-4o-mini"
 
     private static let storedProviderKeys = [
@@ -160,14 +159,8 @@ struct AIAPIConfiguration: Equatable, Sendable {
 /// Request behavior for one completion. Output limits are optional so task-specific
 /// callers can cap compact decisions without changing general-purpose requests.
 struct AICompletionOptions: Equatable, Sendable {
-    enum ResponseFormat: Equatable, Sendable {
-        case jsonObject
-        case plainText
-    }
-
     let task: String
     let temperature: Double
-    let responseFormat: ResponseFormat
     let timeoutSeconds: TimeInterval
     let maxOutputTokens: Int?
     /// DeepSeek thinking is on by default and spends `max_tokens` before `content`.
@@ -178,14 +171,12 @@ struct AICompletionOptions: Equatable, Sendable {
     init(
         task: String,
         temperature: Double = 0.7,
-        responseFormat: ResponseFormat = .jsonObject,
         timeoutSeconds: TimeInterval = 90,
         maxOutputTokens: Int? = nil,
         suppressesReasoning: Bool = false
     ) {
         self.task = task
         self.temperature = temperature
-        self.responseFormat = responseFormat
         self.timeoutSeconds = timeoutSeconds
         self.maxOutputTokens = maxOutputTokens
         self.suppressesReasoning = suppressesReasoning
@@ -195,15 +186,18 @@ struct AICompletionOptions: Equatable, Sendable {
 
     static let meetingSummary = Self(
         task: "meeting-summary",
-        temperature: 0,
-        responseFormat: .jsonObject
+        temperature: 0
     )
 
     static let resumeStructured = Self(
         task: "resume-structured-json",
-        temperature: 0.7,
-        responseFormat: .jsonObject
+        temperature: 0.7
     )
+}
+
+struct AIChatPrompt: Sendable {
+    let system: String
+    let user: String
 }
 
 protocol AITextCompletionAPI: Sendable {
@@ -224,8 +218,7 @@ protocol AITextCompletionAPI: Sendable {
     /// whole answer at the end. `onEvent` runs off the caller's actor and may be called
     /// concurrently with nothing else: the client serialises it.
     func stream(
-        systemPrompt: String,
-        userPrompt: String,
+        prompt: AIChatPrompt,
         configuration: AIAPIConfiguration,
         options: AICompletionOptions,
         policy: AIStreamingPolicy,
@@ -250,16 +243,15 @@ extension AITextCompletionAPI {
     /// Fallback for APIs that only implement `complete`: one event with the whole answer.
     /// Callers see the same result and the same progress-free behaviour they had before.
     func stream(
-        systemPrompt: String,
-        userPrompt: String,
+        prompt: AIChatPrompt,
         configuration: AIAPIConfiguration,
         options: AICompletionOptions,
         policy _: AIStreamingPolicy,
         onEvent: @escaping @Sendable (AIStreamEvent) -> Void
     ) async throws -> String {
         let content = try await complete(
-            systemPrompt: systemPrompt,
-            userPrompt: userPrompt,
+            systemPrompt: prompt.system,
+            userPrompt: prompt.user,
             configuration: configuration,
             options: options
         )

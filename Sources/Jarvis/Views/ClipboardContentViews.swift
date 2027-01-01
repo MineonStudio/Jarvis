@@ -51,15 +51,6 @@ enum ClipboardTimeFilterLogic {
     ) -> [ClipboardItem] {
         items.filter { filter.matches($0, now: now, calendar: calendar) }
     }
-
-    static func count(
-        for filter: ClipboardTimeFilter,
-        in items: [ClipboardItem],
-        now: Date = Date(),
-        calendar: Calendar = .current
-    ) -> Int {
-        filteredItems(from: items, filter: filter, now: now, calendar: calendar).count
-    }
 }
 
 struct ClipboardSearchField: View {

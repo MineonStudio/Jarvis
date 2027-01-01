@@ -21,22 +21,6 @@ final class StubHTTPServer: @unchecked Sendable {
         var chunkDelay: TimeInterval = 0
         /// Keep the connection open after the last chunk, to model a service that stalls.
         var holdOpen: Bool = false
-
-        init(
-            status: Int = 200,
-            contentType: String = "text/event-stream",
-            chunks: [String],
-            initialDelay: TimeInterval = 0,
-            chunkDelay: TimeInterval = 0,
-            holdOpen: Bool = false
-        ) {
-            self.status = status
-            self.contentType = contentType
-            self.chunks = chunks
-            self.initialDelay = initialDelay
-            self.chunkDelay = chunkDelay
-            self.holdOpen = holdOpen
-        }
     }
 
     enum Failure: Error {
@@ -92,11 +76,6 @@ final class StubHTTPServer: @unchecked Sendable {
         listener.cancel()
     }
 
-    /// A request URL for this server, as the app would be configured with it.
-    func endpointURL(port: UInt16) -> String {
-        "http://127.0.0.1:\(port)/v1/chat/completions"
-    }
-
     private func nextReply() -> Reply {
         lock.lock()
         defer { lock.unlock() }
@@ -135,7 +114,7 @@ final class StubHTTPServer: @unchecked Sendable {
             if let data {
                 buffer.data.append(data)
             }
-            let text = String(decoding: buffer.data, as: UTF8.self)
+            let text = String(data: buffer.data, encoding: .utf8) ?? ""
             if Self.isCompleteRequest(text) || isComplete || error != nil {
                 then(text)
                 return

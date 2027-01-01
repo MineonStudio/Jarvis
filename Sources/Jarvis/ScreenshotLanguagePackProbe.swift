@@ -13,8 +13,7 @@ extension ScreenshotTranslationLanguage {
 }
 
 /// Representative pair for pack detection/download (`zh-Hans` ↔ target).
-struct ScreenshotLanguagePackProbe: Equatable, Sendable {
-    let target: ScreenshotTranslationLanguage
+struct ScreenshotLanguagePackProbe: Sendable {
     let source: ScreenshotTranslationLanguage
     let sampleText: String
 
@@ -27,6 +26,5 @@ struct ScreenshotLanguagePackProbe: Equatable, Sendable {
             source = .simplifiedChinese
             sampleText = "这是一段用于准备系统翻译语言包的示例文本。"
         }
-        self.target = target
     }
 }

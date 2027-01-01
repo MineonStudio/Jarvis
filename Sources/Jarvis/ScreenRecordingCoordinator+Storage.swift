@@ -67,18 +67,6 @@ extension ScreenRecordingCoordinator {
         Task { await repository.makeThumbnail(for: snapshot) }
     }
 
-    func rename(_ record: ScreenRecordingRecord, title: String) {
-        let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !name.isEmpty else { return }
-        var updated = record; updated.title = name
-        do {
-            try repository.save(updated)
-            if let index = records.firstIndex(where: { $0.id == record.id }) {
-                records[index] = updated
-            }
-        } catch { message = error.localizedDescription }
-    }
-
     func locate(_ record: ScreenRecordingRecord) async {
         guard !isActive else { return }
         let panel = NSOpenPanel()
