@@ -43,7 +43,7 @@ impl Engine {
             model: OfflinePunctuationModelConfig {
                 ct_transformer: path(&models.punct()), num_threads: 2,
                 ..Default::default()
-            }, ..Default::default()
+            }
         }).ok_or("标点模型加载失败")?;
         let spk = SpeakerEmbeddingExtractor::create(&SpeakerEmbeddingExtractorConfig {
             model: path(&models.speaker()), num_threads: 2, ..Default::default()

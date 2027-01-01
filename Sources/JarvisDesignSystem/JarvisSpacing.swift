@@ -12,9 +12,6 @@ public enum JarvisSpacing {
     public static let groupGap: CGFloat = 16
     public static let sectionGap: CGFloat = 20
     public static let pageInset: CGFloat = 24
-    public static let spacious: CGFloat = 32
-    public static let heroInset: CGFloat = 40
-
     public static let rowInset = itemGap
     public static let cardInset = groupGap
     public static let panelInset = groupGap

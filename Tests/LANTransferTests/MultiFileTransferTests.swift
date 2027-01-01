@@ -22,6 +22,18 @@ final class MultiFileTransferTests: XCTestCase {
         XCTAssertFalse(unicodeDisposition.contains("filename=\"download\""))
     }
 
+    func testBusyOfferRetriesOnlyTheLastFileWithoutReordering() throws {
+        var queue = OutboundFileQueue(deviceIP: "10.0.0.8", names: ["a", "b", "c"])
+        _ = queue.takeNext()
+        let busy = try XCTUnwrap(queue.takeNext())
+        queue.retry(busy.index)
+        queue.retry(busy.index)
+        XCTAssertEqual(Array(queue.pendingNames), ["b", "c"])
+        XCTAssertEqual(queue.takeNext()?.index, 2)
+        XCTAssertEqual(queue.takeNext()?.name, "c")
+        XCTAssertNil(queue.takeNext())
+    }
+
     func testOutboundQueueOffersNamesInSelectionOrder() {
         var queue = OutboundFileQueue(deviceIP: "10.0.0.8", names: ["a.txt", "b.txt"])
         let first = queue.takeNext()

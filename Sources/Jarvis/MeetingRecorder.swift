@@ -8,51 +8,20 @@ struct MeetingRecordingStopResult: Sendable {
     let duration: TimeInterval
     let systemAudioStarted: Bool
     let systemAudioErrorMessage: String?
-    /// Slices finalized before the session state is cleared. Files may already be concatenated.
-    let chunks: [MeetingAudioChunk]
 }
 
 @MainActor
 final class MeetingRecorder {
     private var capture: MeetingCaptureSession?
     private(set) var isStopping = false
-    private(set) var isPaused = false
-    private(set) var directory: URL?
+    private var directory: URL?
     private var mode: MeetingCaptureMode = .dual
-    var onAudioEvent: (@MainActor (MeetingAudioEvent) -> Void)?
-    var isRecording: Bool {
-        capture != nil && !isPaused
-    }
-
     var captureFailure: String? {
         capture?.failureMessage
     }
 
-    var isSessionOpen: Bool {
-        capture != nil
-    }
-
     func systemAveragePower() -> Float? {
         capture?.latestPower
-    }
-
-    func writtenByteCount() -> Int64 {
-        guard let directory else { return 0 }
-        return ["system.wav", "mic.wav"].reduce(0) { total, name in
-            total + Int64((try? directory.appendingPathComponent(name).resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
-        }
-    }
-
-    func snapshotChunks() -> [MeetingAudioChunk] {
-        []
-    }
-
-    func closedChunksSnapshot() -> [MeetingAudioChunk] {
-        []
-    }
-
-    func rotateIfDue() -> [MeetingAudioChunk] {
-        []
     }
 
     func markStopInFlight() {
@@ -69,23 +38,22 @@ final class MeetingRecorder {
     }
 
     func pauseRecording() {
-        capture?.setPaused(true); isPaused = true
+        capture?.setPaused(true)
     }
 
-    func resumeRecording() throws {
-        capture?.setPaused(false); isPaused = false
+    func resumeRecording() {
+        capture?.setPaused(false)
     }
 
     func stop() async -> MeetingRecordingStopResult {
         isStopping = true
-        defer { isStopping = false; isPaused = false; capture = nil }
+        defer { isStopping = false; capture = nil }
         let session = capture
         let duration = await session?.stop() ?? 0
         return MeetingRecordingStopResult(
             duration: duration,
             systemAudioStarted: mode != .microphone,
-            systemAudioErrorMessage: session?.failureMessage,
-            chunks: []
+            systemAudioErrorMessage: session?.failureMessage
         )
     }
 

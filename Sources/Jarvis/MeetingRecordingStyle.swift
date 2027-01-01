@@ -1,5 +1,4 @@
 import AppKit
-import SwiftUI
 
 enum MeetingRecordingStyle {
     static let foregroundNSColor = NSColor.white
@@ -9,16 +8,11 @@ enum MeetingRecordingStyle {
         blue: 0.27,
         alpha: 1
     )
-    static let activeTint = Color(nsColor: backgroundNSColor)
     static let fontSize: CGFloat = 12
     static let statusBarImageHeight: CGFloat = 22
     static let statusBarHorizontalPadding: CGFloat = 10
     static let statusBarIconSize: CGFloat = 13
     static let statusBarIconSpacing: CGFloat = 6
-
-    static var font: Font {
-        .system(size: fontSize, weight: .medium, design: .monospaced)
-    }
 
     static var nsFont: NSFont {
         .monospacedSystemFont(ofSize: fontSize, weight: .medium)

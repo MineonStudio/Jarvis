@@ -20,8 +20,7 @@ final class AIStreamingClientTests: XCTestCase {
         let started = ProcessInfo.processInfo.systemUptime
         do {
             _ = try await client().stream(
-                systemPrompt: "s",
-                userPrompt: "u",
+                prompt: AIChatPrompt(system: "s", user: "u"),
                 configuration: configuration(port: port),
                 options: .meetingSummary,
                 policy: slowPolicy(hedging: false),
@@ -56,7 +55,7 @@ final class AIStreamingClientTests: XCTestCase {
         )
         policy.hedgeDelay = 0.05
         let content = try await client().stream(
-            systemPrompt: "s", userPrompt: "u", configuration: configuration,
+            prompt: AIChatPrompt(system: "s", user: "u"), configuration: configuration,
             options: .meetingSummary, policy: policy, onEvent: { _ in }
         )
         XCTAssertEqual(content, "single")
@@ -77,8 +76,7 @@ final class AIStreamingClientTests: XCTestCase {
         policy.hedgeDelay = 0.2
         let started = ProcessInfo.processInfo.systemUptime
         let content = try await client().stream(
-            systemPrompt: "s",
-            userPrompt: "u",
+            prompt: AIChatPrompt(system: "s", user: "u"),
             configuration: configuration(port: port),
             options: .meetingSummary,
             policy: policy,
@@ -101,8 +99,7 @@ final class AIStreamingClientTests: XCTestCase {
         policy.idleTimeout = 0.5
         do {
             _ = try await client().stream(
-                systemPrompt: "s",
-                userPrompt: "u",
+                prompt: AIChatPrompt(system: "s", user: "u"),
                 configuration: configuration(port: port),
                 options: .meetingSummary,
                 policy: policy,
@@ -126,8 +123,7 @@ final class AIStreamingClientTests: XCTestCase {
         defer { server.stop() }
 
         let content = try await client().stream(
-            systemPrompt: "s",
-            userPrompt: "u",
+            prompt: AIChatPrompt(system: "s", user: "u"),
             configuration: configuration(port: port),
             options: .meetingSummary,
             policy: slowPolicy(hedging: false),
@@ -146,8 +142,7 @@ final class AIStreamingClientTests: XCTestCase {
 
         let log = LockedStreamLog()
         let content = try await client().stream(
-            systemPrompt: "s",
-            userPrompt: "u",
+            prompt: AIChatPrompt(system: "s", user: "u"),
             configuration: configuration(port: port),
             options: .meetingSummary,
             policy: slowPolicy(hedging: false),
@@ -166,8 +161,7 @@ final class AIStreamingClientTests: XCTestCase {
         defer { server.stop() }
 
         _ = try await client().stream(
-            systemPrompt: "系统",
-            userPrompt: "用户",
+            prompt: AIChatPrompt(system: "系统", user: "用户"),
             configuration: configuration(port: port),
             options: .meetingSummary,
             policy: slowPolicy(hedging: false),

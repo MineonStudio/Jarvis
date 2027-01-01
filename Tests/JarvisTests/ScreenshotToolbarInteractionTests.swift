@@ -98,7 +98,7 @@ final class ScreenshotToolbarInteractionTests: XCTestCase {
     func testEyedropperConsumesMouseGesturesOnlyWhileSelected() throws {
         let editor = try makeEditor()
         let canvas = ScreenshotCanvasHostingView(
-            rootView: ScreenshotCanvasView(image: NSImage(size: editor.canvasSize), editor: editor, interactive: true),
+            rootView: ScreenshotCanvasView(editor: editor, interactive: true),
             editor: editor,
             allowsSelectionTransform: false
         )

@@ -197,7 +197,9 @@ final class MeetingRepository: @unchecked Sendable {
     }
 
     static let recordingsWarningBytes: Int64 = 2 * 1024 * 1024 * 1024
+}
 
+extension MeetingRepository {
     private func loadUnlocked() -> MeetingRepositoryLoadResult {
         let splitRecords = loadRecordFiles()
         if !splitRecords.records.isEmpty || splitRecords.foundRecordFiles {

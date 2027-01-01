@@ -18,29 +18,6 @@ extension AppModel {
         }
     }
 
-    func exportMeetingPlainTranscript(_ record: MeetingRecord) {
-        ensureMeetingDetailLoaded(record.id)
-        guard let current = meetingRecords.first(where: { $0.id == record.id }),
-              !current.transcript.isEmpty
-        else {
-            showToast(JarvisFeedbackCopy.nothingToExport)
-            return
-        }
-        let savePanel = NSSavePanel()
-        savePanel.canCreateDirectories = true
-        savePanel.allowedContentTypes = [.plainText]
-        savePanel.nameFieldStringValue = "\(current.title)-逐字稿.txt"
-        savePanel.begin { [weak self] response in
-            guard response == .OK, let url = savePanel.url else { return }
-            do {
-                try current.plainTranscriptDocument().write(to: url, atomically: true, encoding: .utf8)
-                self?.showToast(JarvisFeedbackCopy.exported)
-            } catch {
-                self?.showToast(JarvisFeedbackCopy.exportFailed)
-            }
-        }
-    }
-
     func exportMeetingPDF(_ record: MeetingRecord) {
         ensureMeetingDetailLoaded(record.id)
         guard let current = meetingRecords.first(where: { $0.id == record.id }),
@@ -170,29 +147,6 @@ extension AppModel {
         persistMeeting(meetingRecords[index])
     }
 
-    func updateMeetingPoint(recordID: UUID, pointID: String, title: String, detail: String) {
-        guard let index = meetingRecords.firstIndex(where: { $0.id == recordID }),
-              var summary = meetingRecords[index].summary,
-              let pointIndex = summary.points.firstIndex(where: { $0.id == pointID })
-        else { return }
-        summary.points[pointIndex].title = title
-        summary.points[pointIndex].detail = detail
-        summary.points[pointIndex].isUserEdited = true
-        meetingRecords[index].summary = summary
-        persistMeeting(meetingRecords[index])
-    }
-
-    func updateMeetingActionItemText(recordID: UUID, actionItemID: UUID, task: String) {
-        guard let index = meetingRecords.firstIndex(where: { $0.id == recordID }),
-              var summary = meetingRecords[index].summary,
-              let itemIndex = summary.actionItems.firstIndex(where: { $0.id == actionItemID })
-        else { return }
-        summary.actionItems[itemIndex].task = task
-        summary.actionItems[itemIndex].isUserEdited = true
-        meetingRecords[index].summary = summary
-        persistMeeting(meetingRecords[index])
-    }
-
     func renameMeetingSpeaker(recordID: UUID, speakerID: String, name: String) {
         guard let index = meetingRecords.firstIndex(where: { $0.id == recordID }) else { return }
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -265,50 +219,5 @@ extension AppModel {
         if persistMeeting(meetingRecords[recordIndex]) {
             showToast("已合并说话人，(movedSegmentCount) 段转写归入「\(target.name)」")
         }
-    }
-
-    func restoreMeetingMinutesVersion(recordID: UUID, versionID: UUID) {
-        ensureMeetingDetailLoaded(recordID)
-        guard let index = meetingRecords.firstIndex(where: { $0.id == recordID }),
-              let versionIndex = meetingRecords[index].minutesVersions.firstIndex(where: { $0.id == versionID })
-        else { return }
-        let version = meetingRecords[index].minutesVersions[versionIndex]
-        if let current = meetingRecords[index].summary {
-            meetingRecords[index].minutesVersions.append(MeetingMinutesVersion(summary: current))
-        }
-        meetingRecords[index].minutesVersions.removeAll { $0.id == versionID }
-        meetingRecords[index].summary = version.summary
-        meetingRecords[index].status = .ready
-        meetingRecords[index].summaryCheckpoint = nil
-        meetingRecords[index].errorMessage = nil
-        persistMeeting(meetingRecords[index])
-    }
-
-    func createMeetingPlaceholder() {
-        let id = UUID()
-        let urls = meetingRepository.recordingURLs(for: id)
-        let record = MeetingRecord(
-            id: id,
-            title: MeetingRecord.defaultTitle,
-            audioFileName: urls.mixed.lastPathComponent,
-            status: .failed,
-            errorMessage: "识别资源还没准备好，这条会议先占着。资源下载完成后可以开始录音。",
-            awaitingAssets: true
-        )
-        do {
-            try meetingRepository.save(record)
-            meetingRecords.insert(record, at: 0)
-            selectedMeetingID = id
-        } catch {
-            showToast(JarvisFeedbackCopy.saveFailed)
-        }
-    }
-
-    func postponeMeetingAssetDownload() {
-        cancelMeetingModelPreparation()
-        if !meetingRecords.contains(where: { $0.awaitingAssets == true }) {
-            createMeetingPlaceholder()
-        }
-        showToast("资源稍后再准备。占位会议还不能录音。")
     }
 }

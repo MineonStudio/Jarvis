@@ -65,9 +65,7 @@ final class ScreenshotCanvasHostingView: NSHostingView<ScreenshotCanvasView> {
     private let allowsSelectionTransform: Bool
     private let allowsWindowDrag: Bool
     private let onActivate: (() -> Void)?
-    private let onDoubleClick: (() -> Void)?
     private let onMiddleClick: (() -> Void)?
-    private let onEscape: (() -> Void)?
     private let onAction: ((ScreenshotAction) -> Void)?
     private enum ResizeHandle {
         case topLeading
@@ -97,18 +95,14 @@ final class ScreenshotCanvasHostingView: NSHostingView<ScreenshotCanvasView> {
         allowsSelectionTransform: Bool = true,
         allowsWindowDrag: Bool = true,
         onActivate: (() -> Void)? = nil,
-        onDoubleClick: (() -> Void)? = nil,
         onMiddleClick: (() -> Void)? = nil,
-        onEscape: (() -> Void)? = nil,
         onAction: ((ScreenshotAction) -> Void)? = nil
     ) {
         self.editor = editor
         self.allowsSelectionTransform = allowsSelectionTransform
         self.allowsWindowDrag = allowsWindowDrag
         self.onActivate = onActivate
-        self.onDoubleClick = onDoubleClick
         self.onMiddleClick = onMiddleClick
-        self.onEscape = onEscape
         self.onAction = onAction
         super.init(rootView: rootView)
     }
@@ -119,9 +113,7 @@ final class ScreenshotCanvasHostingView: NSHostingView<ScreenshotCanvasView> {
         allowsSelectionTransform = true
         allowsWindowDrag = true
         onActivate = nil
-        onDoubleClick = nil
         onMiddleClick = nil
-        onEscape = nil
         onAction = nil
         super.init(rootView: rootView)
     }

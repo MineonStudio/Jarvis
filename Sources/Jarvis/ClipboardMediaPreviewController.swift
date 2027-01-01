@@ -26,10 +26,11 @@ final class ClipboardMediaPreviewController {
                 allowsHitTesting: true,
                 onDismiss: { [weak self] in
                     self?.dismiss()
+                },
+                content: {
+                    FullscreenTextPreviewContent(text: text)
                 }
-            ) {
-                FullscreenTextPreviewContent(text: text)
-            }
+            )
         case .image, .video:
             showMedia(item: item, maximumSize: maximumSize)
         case .file:
@@ -49,13 +50,14 @@ final class ClipboardMediaPreviewController {
                 ),
                 onDismiss: { [weak self] in
                     self?.dismiss()
+                },
+                content: {
+                    Image(nsImage: image)
+                        .interpolation(.high)
+                        .resizable()
+                        .scaledToFit()
                 }
-            ) {
-                Image(nsImage: image)
-                    .interpolation(.high)
-                    .resizable()
-                    .scaledToFit()
-            }
+            )
             return
         }
 

@@ -206,7 +206,6 @@ enum HistoryGridMetrics {
     // 基准宽度（用户定的 200；壁纸模块那边一格约 282×190，这里比它小一档，
     // 一屏能多放一张）。想换大小改这一个数，缩放档位按它成比例走。
     static let historyCardBaseWidth: CGFloat = 200
-    static let historyCardBasePadding = JarvisSpacing.rowInset
     static let clipboardCardWidth: CGFloat = historyCardBaseWidth * 1.1
     static let clipboardCardHeight: CGFloat = clipboardCardWidth * 9 / 16
     static let clipboardCardPadding = JarvisSpacing.iconGap

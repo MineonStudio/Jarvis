@@ -226,7 +226,9 @@ final class ClipboardTests: XCTestCase {
         }
         wait(for: [expectation], timeout: 2)
     }
+}
 
+extension ClipboardTests {
     func testClipboardFilterLogicKeepsSearchAndTypeFilteringConsistent() {
         let text = ClipboardItem(kind: .text, text: "Swift quality audit")
         let image = ClipboardItem(kind: .image, imagePath: "/tmp/a.png")
@@ -355,7 +357,9 @@ final class ClipboardTests: XCTestCase {
             ) != nil
         )
     }
+}
 
+extension ClipboardTests {
     func testClipboardCacheStoreUsesConfiguredDirectoryAndReportsUsage() throws {
         let suiteName = "jarvis-clipboard-cache-defaults-\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))

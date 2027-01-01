@@ -4,6 +4,18 @@ import Foundation
 import XCTest
 
 final class MeetingAudioWaveformTests: XCTestCase {
+    func testCancelledDecodeSkipsReadingTheSource() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let task = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            try await MeetingAudioDecoder.decode(directory.appendingPathComponent("input"), to: directory.appendingPathComponent("output"))
+        }
+        do {
+            try await task.value
+            XCTFail("Expected cancellation")
+        } catch is CancellationError {}
+    }
+
     func testTheEnvelopeFollowsHowLoudTheRecordingIs() async throws {
         // Half a second of quiet, a second of tone, half a second of quiet again.
         let url = try writeTestAudio(loudFraction: 0.25 ... 0.75)

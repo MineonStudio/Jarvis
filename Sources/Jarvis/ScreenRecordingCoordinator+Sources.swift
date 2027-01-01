@@ -33,13 +33,6 @@ extension ScreenRecordingCoordinator {
         } catch { message = "无法获取录制目标：\(error.localizedDescription)" }
     }
 
-    func requestScreenPermission() {
-        if !CGRequestScreenCaptureAccess() {
-            _ = JarvisPrivacyPermissionAccess.openSettings(for: .screenCapture)
-        }
-        Task { await refreshSources() }
-    }
-
     func makeFilter(content: SCShareableContent? = nil) throws -> SCContentFilter {
         guard let content = content ?? sourceContent else { throw ScreenRecordingError.message("请刷新录制目标。") }
         if mode == .window {

@@ -52,13 +52,9 @@ enum JarvisFeedbackCopy {
     static let launchAtLoginOff = "已关闭开机自启"
     static let launchAtLoginFailed = "开机自启失败"
     static let latestVersion = "当前已是最新版本"
-    static let updateAvailable = "发现新版本"
-    static let updateCheckFailed = "检查更新失败"
-    static let updateFailed = "更新失败"
     static let recordingStarted = "已开始录音"
     static let recordingStartedWithoutSystemAudio = "已开始录音，未采集系统音频"
     static let systemAudioCaptureInterrupted = "系统音频在录音中途中断，已保留中断前的内容"
-    static let recordingInterrupted = "录音已中断，正在处理"
     static let recordingStartFailed = "开始录音失败"
     static let meetingStopInProgress = "上一次录音正在收尾，请稍候"
     static let downloadModelsFirst = "请先下载识别模型"
@@ -70,14 +66,9 @@ enum JarvisFeedbackCopy {
     static let summaryFailed = "纪要生成失败"
     static let processingStopped = "已停止，逐字稿和已完成的内容都还在"
     static let processingFailed = "处理失败"
-    static let microphoneRequired = "请允许麦克风权限"
     static let shortcutUpdated = "快捷键已更新"
     static let shortcutServiceUnavailable = "快捷键服务未就绪"
-    static let accessibilityRequired = "请先开启辅助功能"
     static let noAdjustableWindow = "没有可调整的窗口"
-    static let cannotReadWindow = "无法读取窗口位置"
-    static let windowNotResizable = "窗口无法调整"
-
     static func refreshedModels(_ count: Int) -> String {
         "已刷新 \(count) 个模型"
     }

@@ -26,6 +26,9 @@ final class QuickNavigationTests: XCTestCase {
         XCTAssertEqual(SettingsSection.matching("剪贴板 敏感"), [.privacyCache])
         XCTAssertEqual(SettingsSection.matching("kjj"), [.shortcuts])
         XCTAssertEqual(SettingsSection.matching("窗口拖拽"), [.general])
+        XCTAssertEqual(SettingsSection.matching("调度中心标签"), [.desktopLabels])
+        XCTAssertEqual(SettingsSection.matching("桌面标签"), [.desktopLabels])
+        XCTAssertEqual(QuickDestination.results(for: "mission control", recentTools: []).first?.settings, .desktopLabels)
         XCTAssertEqual(SettingsSection.matching("不存在"), [])
     }
 

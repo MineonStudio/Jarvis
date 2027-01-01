@@ -128,6 +128,44 @@ final class ImageTextIndexTests: XCTestCase {
         XCTAssertEqual(reloadedCount, 0)
     }
 
+    func testPruningDuringRecognitionDoesNotRestoreDeletedText() async throws {
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let hold = RecognitionHold()
+        let index = ImageTextIndex(directoryURL: directory) { _ in
+            await hold.enter()
+            return "deleted"
+        }
+        let file = try write(Data([1]), named: "image.bin", in: directory)
+        index.enqueue(hash: nil, fileURL: file, priority: false) { _ in XCTFail("Deleted image callback") }
+        await hold.waitUntilEntered()
+        index.prune(keeping: [], filePaths: [])
+        await hold.release()
+        await index.waitUntilIdle()
+        XCTAssertTrue(index.recognizedText.isEmpty)
+        XCTAssertTrue(ImageTextIndex(directoryURL: directory).recognizedText.isEmpty)
+    }
+
+    func testPruneKeepsAnActiveScreenshotUntilItsHashIsBound() async throws {
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let hold = RecognitionHold()
+        let index = ImageTextIndex(directoryURL: directory) { _ in
+            await hold.enter()
+            return "kept"
+        }
+        let data = Data([1, 2])
+        let file = try write(data, named: "image.bin", in: directory)
+        var resolved: String?
+        index.enqueue(hash: nil, fileURL: file, priority: false) { resolved = $0 }
+        await hold.waitUntilEntered()
+        index.prune(keeping: [], filePaths: [file.path])
+        await hold.release()
+        await index.waitUntilIdle()
+        XCTAssertEqual(resolved, ImageContentHash.sha256(data))
+        XCTAssertEqual(index.recognizedText[ImageContentHash.sha256(data)], "kept")
+    }
+
     func testPruneDropsUnreferencedTextAndQueuedWork() async throws {
         let directory = try makeDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }

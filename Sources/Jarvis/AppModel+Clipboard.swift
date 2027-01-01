@@ -52,8 +52,7 @@ extension AppModel {
 
     /// 剪贴板文本缓存迁移：把历史里内联存文本的老条目写成 textPath 文件。
     ///
-    /// M-J：原来在 MainActor 启动路径上逐条调 admitSharedCacheBytes（每次都要扫目录，
-    /// O(n·m) 主线程阻塞），改为迁移前只统计一次用量、文件写放后台队列；
+    /// 迁移前只统计一次用量，文件写入放在后台队列。
     /// 写失败的条目打标持久化，下次启动跳过（内联文本仍在，条目照常可用）。
     func migrateClipboardTextCache() {
         struct Candidate: Sendable {
@@ -74,7 +73,6 @@ extension AppModel {
         }
         guard !candidates.isEmpty else { return }
 
-        // 用量只统计一次：原来每条都调 admitSharedCacheBytes，每次都要扫三个目录。
         let cacheStore = clipboardCacheStore
         let historyStore = screenshotHistoryStore
         let latestStore = screenshotCacheStore
@@ -108,44 +106,50 @@ extension AppModel {
                 }
             }
             await MainActor.run { [weak self] in
-                guard let self else { return }
-                for (index, id, path, snippet) in succeeded {
-                    // 后台写文件期间可能有新条目插入，下标可能漂移，用 id 二次确认。
-                    let target: Int? = if clipboardItems.indices.contains(index), clipboardItems[index].id == id {
-                        index
-                    } else {
-                        clipboardItems.firstIndex(where: { $0.id == id })
-                    }
-                    if let target {
-                        clipboardItems[target].textPath = path
-                        clipboardItems[target].isStoredCopy = true
-                        // 改进 #6：落盘成功就清空内联 text，避免密码等敏感内容在
-                        // JSON 索引和 txt 文件里各存一份；预览/搜索靠片段延续
-                        // （M-H 的约定），读/复制走 resolvedText。
-                        if clipboardItems[target].textSnippet == nil {
-                            clipboardItems[target].textSnippet = snippet
-                        }
-                        clipboardItems[target].text = nil
-                    }
-                }
-                for id in failed {
-                    Self.markTextMigrationFailed(id: id)
-                }
-                guard !succeeded.isEmpty else { return }
-                refreshClipboardCacheUsage()
-                JarvisLog.info(
-                    category: .clipboard,
-                    event: "cache.textMigration.complete",
-                    fields: ["itemCount": String(succeeded.count)]
-                )
-                if !persistClipboardHistory() {
-                    JarvisLog.error(
-                        category: .clipboard,
-                        event: "history.textMigrationSave.failed",
-                        fields: ["recordCount": String(clipboardItems.count)]
-                    )
-                }
+                self?.applyTextMigration(succeeded, failed: failed)
             }
+        }
+    }
+
+    private func applyTextMigration(
+        _ succeeded: [(index: Int, id: UUID, path: String, snippet: String)],
+        failed: [UUID]
+    ) {
+        for (index, id, path, snippet) in succeeded {
+            // 后台写文件期间可能有新条目插入，下标可能漂移，用 id 二次确认。
+            let target: Int? = if clipboardItems.indices.contains(index), clipboardItems[index].id == id {
+                index
+            } else {
+                clipboardItems.firstIndex(where: { $0.id == id })
+            }
+            if let target {
+                clipboardItems[target].textPath = path
+                clipboardItems[target].isStoredCopy = true
+                // 改进 #6：落盘成功就清空内联 text，避免密码等敏感内容在
+                // JSON 索引和 txt 文件里各存一份；预览/搜索靠片段延续
+                // （M-H 的约定），读/复制走 resolvedText。
+                if clipboardItems[target].textSnippet == nil {
+                    clipboardItems[target].textSnippet = snippet
+                }
+                clipboardItems[target].text = nil
+            }
+        }
+        for id in failed {
+            Self.markTextMigrationFailed(id: id)
+        }
+        guard !succeeded.isEmpty else { return }
+        refreshClipboardCacheUsage()
+        JarvisLog.info(
+            category: .clipboard,
+            event: "cache.textMigration.complete",
+            fields: ["itemCount": String(succeeded.count)]
+        )
+        if !persistClipboardHistory() {
+            JarvisLog.error(
+                category: .clipboard,
+                event: "history.textMigrationSave.failed",
+                fields: ["recordCount": String(clipboardItems.count)]
+            )
         }
     }
 
@@ -215,7 +219,7 @@ extension AppModel {
     }
 
     @discardableResult
-    private func persistClipboardHistory() -> Bool {
+    func persistClipboardHistory() -> Bool {
         clipboardSaveTask?.cancel()
         clipboardSaveTask = nil
         clipboardHistoryRevision += 1
@@ -357,323 +361,5 @@ extension AppModel {
             fields: ["recordCount": String(clipboardItems.count)]
         )
         showToast(JarvisFeedbackCopy.deleted)
-    }
-
-    func refreshClipboardCacheUsage() {
-        let cacheStore = clipboardCacheStore
-        let historyStore = screenshotHistoryStore
-        let latestScreenshotStore = screenshotCacheStore
-        DispatchQueue.global(qos: .utility).async { [weak self] in
-            let clipboard = cacheStore.usage()
-            let screenshots = historyStore.storedUsage()
-            let latestBytes = latestScreenshotStore.storedBytes()
-            let usage = ClipboardCacheUsage(
-                usedBytes: clipboard.usedBytes + screenshots.bytes + latestBytes,
-                capacityBytes: clipboard.capacityBytes,
-                fileCount: clipboard.fileCount + screenshots.fileCount + (latestBytes > 0 ? 1 : 0),
-                clipboardBytes: clipboard.usedBytes,
-                screenshotBytes: screenshots.bytes + latestBytes
-            )
-            DispatchQueue.main.async {
-                self?.clipboardCacheUsage = usage
-            }
-        }
-    }
-
-    @discardableResult
-    func admitSharedCacheBytes(_ incomingBytes: Int64, notify: Bool = true) -> Bool {
-        let clipboard = clipboardCacheStore.usage()
-        let screenshots = screenshotHistoryStore.storedUsage()
-        let latestBytes = screenshotCacheStore.storedBytes()
-        let allowed = SharedCacheAdmission.allows(
-            usedBytes: clipboard.usedBytes + screenshots.bytes + latestBytes,
-            capacityBytes: clipboard.capacityBytes,
-            incomingBytes: incomingBytes
-        )
-        if !allowed, notify {
-            notifySharedCacheFull()
-        }
-        return allowed
-    }
-
-    func notifySharedCacheFull() {
-        let now = Date()
-        if let lastCacheFullNotice, now.timeIntervalSince(lastCacheFullNotice) < 3 {
-            return
-        }
-        lastCacheFullNotice = now
-        showToast(JarvisFeedbackCopy.cacheFull)
-    }
-
-    func updateClipboardCacheMaximumBytes(_ value: Int64) {
-        let requestedMaximum = ClipboardCacheStore.normalizedMaximumBytes(value)
-        let clipboard = clipboardCacheStore.usage()
-        let screenshots = screenshotHistoryStore.storedUsage()
-        let latestBytes = screenshotCacheStore.storedBytes()
-        let usedBytes = clipboard.usedBytes + screenshots.bytes + latestBytes
-        let usage = ClipboardCacheUsage(
-            usedBytes: usedBytes,
-            capacityBytes: clipboard.capacityBytes,
-            fileCount: clipboard.fileCount + screenshots.fileCount + (latestBytes > 0 ? 1 : 0),
-            clipboardBytes: clipboard.usedBytes,
-            screenshotBytes: screenshots.bytes + latestBytes
-        )
-        guard requestedMaximum >= usedBytes else {
-            JarvisLog.notice(
-                category: .clipboard,
-                event: "cache.capacityChange.rejected",
-                result: "belowCurrentUsage",
-                fields: [
-                    "requestedBytes": String(requestedMaximum),
-                    "usedBytes": String(usage.usedBytes)
-                ]
-            )
-            showToast(JarvisFeedbackCopy.cacheMinimumTooLow(cacheSizeDescription(usage.usedBytes)))
-            clipboardCacheUsage = usage
-            return
-        }
-
-        clipboardCacheStore.updateMaximumBytes(requestedMaximum)
-        clipboardCacheMaximumBytes = clipboardCacheStore.currentMaximumBytes
-        refreshClipboardCacheUsage()
-    }
-
-    func updateClipboardCacheAutoCleanupEnabled(_ enabled: Bool) {
-        updateClipboardCacheAutoCleanupPeriod(enabled ? .sevenDays : .never)
-    }
-
-    func updateClipboardCacheAutoCleanupPeriod(_ period: ClipboardCacheCleanupPeriod) {
-        clipboardCacheAutoCleanupPeriod = period
-        clipboardCacheAutoCleanupEnabled = period != .never
-        UserDefaults.standard.set(period.rawValue, forKey: clipboardCacheAutoCleanupPeriodKey)
-        UserDefaults.standard.set(clipboardCacheAutoCleanupEnabled, forKey: clipboardCacheAutoCleanupEnabledKey)
-        JarvisLog.info(
-            category: .clipboard,
-            event: "cache.autoCleanupPeriod.changed",
-            fields: ["period": period.rawValue]
-        )
-        configureClipboardCacheAutoCleanup()
-    }
-
-    @discardableResult
-    func clearClipboardCache(
-        category: ClipboardCacheCategory = .all,
-        olderThan: Date? = nil,
-        automatically: Bool = false
-    ) -> Int {
-        let reason = automatically ? "automatic.age" : "manual.category"
-        JarvisLog.notice(
-            category: .clipboard,
-            event: "cache.cleanup.begin",
-            fields: [
-                "reason": reason,
-                "category": category.rawValue,
-                "hasCutoff": String(olderThan != nil)
-            ]
-        )
-        guard category != .favorites else {
-            if !automatically {
-                showToast(JarvisFeedbackCopy.pinnedCacheManual)
-            }
-            return 0
-        }
-
-        let candidates = clipboardItems.filter { item in
-            let matchesAge = olderThan.map { item.createdAt < $0 } ?? true
-            return !item.isPinned
-                && category.matches(item)
-                && matchesAge
-                && clipboardCacheStore.hasManagedReferences(for: item)
-        }
-
-        var removedIDs = Set<UUID>()
-        var failedCount = 0
-        for item in candidates {
-            if clipboardCacheStore.removeManagedFiles(for: [item], reason: reason) {
-                removedIDs.insert(item.id)
-            } else {
-                failedCount += 1
-            }
-        }
-        clipboardItems.removeAll { removedIDs.contains($0.id) }
-
-        var removedScreenshotCount = 0
-        if category == .all, let olderThan {
-            removedScreenshotCount = screenshotHistoryStore.delete(olderThan: olderThan)
-            if removedScreenshotCount > 0 {
-                screenshotHistory = screenshotHistoryStore.load()
-            }
-            let removedLatest = screenshotCacheStore.removeIfModified(before: olderThan)
-            if removedLatest {
-                removedScreenshotCount += 1
-            }
-        }
-
-        var didChange = !removedIDs.isEmpty || removedScreenshotCount > 0
-        if category == .all {
-            let referencedPaths = Set(
-                clipboardItems.flatMap { item in
-                    item.cachePaths
-                }
-            )
-            didChange = clipboardCacheStore.removeOrphanedManagedFiles(
-                referencedPaths: referencedPaths,
-                olderThan: olderThan,
-                reason: reason
-            ) || didChange
-        }
-
-        guard didChange else {
-            if !automatically, failedCount > 0 {
-                showToast(JarvisFeedbackCopy.cacheCleanupFailed(failedCount))
-            } else if !automatically {
-                showToast(JarvisFeedbackCopy.noMatchingCache)
-            }
-            JarvisLog.info(
-                category: .clipboard,
-                event: "cache.cleanup.complete",
-                result: "noOp",
-                fields: [
-                    "reason": reason,
-                    "candidateCount": String(candidates.count),
-                    "failedCount": String(failedCount)
-                ]
-            )
-            return 0
-        }
-
-        if !persistClipboardHistory() {
-            showToast(JarvisFeedbackCopy.saveFailed)
-        }
-        refreshClipboardCacheUsage()
-        if !automatically {
-            let removedCount = removedIDs.count + removedScreenshotCount
-            if failedCount > 0 {
-                showToast(JarvisFeedbackCopy.cleanedCachePartial(
-                    removed: removedCount,
-                    failed: failedCount
-                ))
-            } else {
-                showToast(JarvisFeedbackCopy.cleanedCache(removedCount))
-            }
-        }
-        JarvisLog.info(
-            category: .clipboard,
-            event: "cache.cleanup.complete",
-            result: failedCount == 0 ? "success" : "partialFailure",
-            fields: [
-                "reason": reason,
-                "removedCount": String(removedIDs.count),
-                "removedScreenshotCount": String(removedScreenshotCount),
-                "failedCount": String(failedCount)
-            ]
-        )
-        return removedIDs.count + removedScreenshotCount
-    }
-
-    func chooseClipboardCacheDirectory() {
-        let panel = NSOpenPanel()
-        panel.canChooseFiles = false
-        panel.canChooseDirectories = true
-        panel.canCreateDirectories = true
-        panel.allowsMultipleSelection = false
-        panel.prompt = "选择"
-        panel.message = "请选择一个专用的空文件夹（建议新建一个）。不要选文稿、桌面等已有文件的目录：目录内所有文件都会被计入缓存占用。截图仍在应用目录，占用计入同一上限。"
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-
-        do {
-            let oldDirectoryURL = clipboardCacheStore.currentDirectoryURL
-            let migration = try clipboardCacheStore.migrateManagedFiles(
-                for: clipboardItems,
-                to: url
-            )
-            clipboardItems = migration.items
-            clipboardCacheDirectoryURL = clipboardCacheStore.currentDirectoryURL
-            if !persistClipboardHistory() {
-                if let rollback = try? clipboardCacheStore.migrateManagedFiles(
-                    for: clipboardItems,
-                    to: oldDirectoryURL
-                ) {
-                    clipboardItems = rollback.items
-                    clipboardCacheStore.removeLegacyFiles(
-                        atPaths: rollback.legacyPaths,
-                        ownedBy: url,
-                        reason: "cacheDirectoryMigrationRollback"
-                    )
-                    clipboardCacheDirectoryURL = clipboardCacheStore.currentDirectoryURL
-                }
-                showToast(JarvisFeedbackCopy.saveFailed)
-            } else {
-                clipboardCacheStore.removeLegacyFiles(
-                    atPaths: migration.legacyPaths,
-                    ownedBy: oldDirectoryURL,
-                    reason: "cacheDirectoryMigrationComplete"
-                )
-                showToast(JarvisFeedbackCopy.cacheDirectoryUpdated)
-            }
-            refreshClipboardCacheUsage()
-        } catch {
-            JarvisLog.error(
-                category: .clipboard,
-                event: "cache.directoryChange.failed",
-                error: error
-            )
-            showToast(JarvisFeedbackCopy.cacheDirectorySwitchFailed)
-        }
-    }
-
-    private func cacheSizeDescription(_ bytes: Int64) -> String {
-        let formatter = ByteCountFormatter()
-        formatter.countStyle = .file
-        formatter.includesUnit = true
-        formatter.includesCount = true
-        return formatter.string(fromByteCount: bytes)
-    }
-
-    func loadClipboardCacheCleanupSettings() {
-        let defaults = UserDefaults.standard
-        automaticClipboardRecordingEnabled = defaults.object(forKey: clipboardRecordingEnabledKey) as? Bool ?? true
-        hideSensitiveClipboardContent = defaults.object(forKey: hideSensitiveClipboardContentKey) as? Bool ?? true
-        let wasCleanupEnabled = defaults.bool(forKey: clipboardCacheAutoCleanupEnabledKey)
-        if wasCleanupEnabled {
-            let savedPeriod = defaults.string(forKey: clipboardCacheAutoCleanupPeriodKey)
-                .flatMap(ClipboardCacheCleanupPeriod.init(rawValue:))
-            clipboardCacheAutoCleanupPeriod = savedPeriod.flatMap { $0 == .never ? nil : $0 } ?? .sevenDays
-        } else {
-            clipboardCacheAutoCleanupPeriod = .never
-        }
-        clipboardCacheAutoCleanupEnabled = clipboardCacheAutoCleanupPeriod != .never
-    }
-
-    func configureClipboardCacheAutoCleanup() {
-        clipboardCacheCleanupTimer?.invalidate()
-        clipboardCacheCleanupTimer = nil
-        guard clipboardCacheAutoCleanupEnabled,
-              let cutoffDate = clipboardCacheAutoCleanupPeriod.cutoffDate
-        else {
-            JarvisLog.debug(
-                category: .clipboard,
-                event: "cache.autoCleanup.disabled"
-            )
-            return
-        }
-
-        JarvisLog.info(
-            category: .clipboard,
-            event: "cache.autoCleanup.started",
-            fields: ["period": clipboardCacheAutoCleanupPeriod.rawValue]
-        )
-        clearClipboardCache(olderThan: cutoffDate, automatically: true)
-        clipboardCacheCleanupTimer = Timer.scheduledTimer(withTimeInterval: 60 * 60, repeats: true) { [weak self] _ in
-            Task { @MainActor [weak self] in
-                guard let self,
-                      let cutoffDate = self.clipboardCacheAutoCleanupPeriod.cutoffDate
-                else { return }
-                self.clearClipboardCache(
-                    olderThan: cutoffDate,
-                    automatically: true
-                )
-            }
-        }
     }
 }

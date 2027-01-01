@@ -13,8 +13,6 @@ struct HomeSystemSnapshot: Sendable {
     var diskTotal: UInt64?
     var temperatures = HomeTemperatures()
     var thermalStatus: HomeThermalStatus = .unknown
-    var uptime: TimeInterval = ProcessInfo.processInfo.systemUptime
-
     var memoryFraction: Double? {
         guard let memoryUsed, memoryTotal > 0 else { return nil }
         return min(1, Double(memoryUsed) / Double(memoryTotal))
@@ -101,12 +99,7 @@ final class HomeSystemMonitor {
 actor HomeSystemSampler {
     private lazy var temperatureReader = HomeTemperatureReader()
     private var previousCPU: [UInt32]?
-    private struct InterfaceCounters {
-        let received: UInt64
-        let sent: UInt64
-    }
-
-    private var previousNetwork: (interfaces: [String: InterfaceCounters], time: TimeInterval)?
+    private var network = NetworkRateSampler()
     private var lastDiskRead = Date.distantPast
     private var disk: (available: UInt64?, total: UInt64?) = (nil, nil)
 
@@ -141,20 +134,9 @@ actor HomeSystemSampler {
             let pages = UInt64(memory.active_count) + UInt64(memory.wire_count) + UInt64(memory.compressor_page_count)
             result.memoryUsed = min(result.memoryTotal, pages * UInt64(pageSize))
         }
-        let counters = Self.networkCounters()
-        let time = ProcessInfo.processInfo.systemUptime
-        if let previousNetwork {
-            let elapsed = time - previousNetwork.time
-            for (name, current) in counters {
-                guard let old = previousNetwork.interfaces[name],
-                      let download = Self.rate(previous: old.received, current: current.received, elapsed: elapsed),
-                      let upload = Self.rate(previous: old.sent, current: current.sent, elapsed: elapsed)
-                else { continue }
-                result.download = (result.download ?? 0) + download
-                result.upload = (result.upload ?? 0) + upload
-            }
-        }
-        previousNetwork = (counters, time)
+        let rates = network.sample()
+        result.upload = rates?.upload
+        result.download = rates?.download
         if Date().timeIntervalSince(lastDiskRead) >= 30 {
             let values = try? URL(fileURLWithPath: NSHomeDirectory()).resourceValues(
                 forKeys: [.volumeAvailableCapacityForImportantUsageKey, .volumeTotalCapacityKey]
@@ -179,29 +161,6 @@ actor HomeSystemSampler {
         let total = delta.reduce(0, +)
         guard total > 0 else { return nil }
         return min(1, max(0, 1 - Double(delta[Int(CPU_STATE_IDLE)]) / Double(total)))
-    }
-
-    nonisolated static func rate(previous: UInt64, current: UInt64, elapsed: TimeInterval) -> Double? {
-        guard elapsed > 0, current >= previous else { return nil }
-        return Double(current - previous) / elapsed
-    }
-
-    private static func networkCounters() -> [String: InterfaceCounters] {
-        var list: UnsafeMutablePointer<ifaddrs>?
-        guard getifaddrs(&list) == 0, let first = list else { return [:] }
-        defer { freeifaddrs(list) }
-        var interfaces: [String: InterfaceCounters] = [:]
-        for current in sequence(first: first, next: { $0.pointee.ifa_next }) {
-            let item = current.pointee
-            let name = String(cString: item.ifa_name)
-            guard let address = item.ifa_addr, Int32(address.pointee.sa_family) == AF_LINK,
-                  item.ifa_flags & UInt32(IFF_UP | IFF_RUNNING) == UInt32(IFF_UP | IFF_RUNNING),
-                  name.hasPrefix("en"), let data = item.ifa_data
-            else { continue }
-            let counters = data.assumingMemoryBound(to: if_data.self).pointee
-            interfaces[name] = InterfaceCounters(received: UInt64(counters.ifi_ibytes), sent: UInt64(counters.ifi_obytes))
-        }
-        return interfaces
     }
 
     nonisolated static func systemString(_ key: String) -> String? {

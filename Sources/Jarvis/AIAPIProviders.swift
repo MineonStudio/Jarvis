@@ -1,19 +1,5 @@
 import Foundation
 
-struct AIAPIBaseURL: Hashable, Identifiable, Sendable {
-    let title: String
-    let url: String
-
-    var id: String {
-        url
-    }
-
-    init(_ url: String, title: String) {
-        self.url = url
-        self.title = title
-    }
-}
-
 enum AIAPIProvider: String, CaseIterable, Hashable, Identifiable, Sendable {
     case openAI = "openai"
     case deepSeek = "deepseek"
@@ -51,25 +37,25 @@ enum AIAPIProvider: String, CaseIterable, Hashable, Identifiable, Sendable {
         }
     }
 
-    var baseURLs: [AIAPIBaseURL] {
+    var baseURLs: [String] {
         switch self {
         case .openAI:
-            [AIAPIBaseURL("https://api.openai.com/v1", title: "官方 API")]
+            ["https://api.openai.com/v1"]
         case .deepSeek:
-            [AIAPIBaseURL("https://api.deepseek.com", title: "官方 API")]
+            ["https://api.deepseek.com"]
         case .xAI:
-            [AIAPIBaseURL("https://api.x.ai/v1", title: "官方 API")]
+            ["https://api.x.ai/v1"]
         case .openRouter:
-            [AIAPIBaseURL("https://openrouter.ai/api/v1", title: "官方 API")]
+            ["https://openrouter.ai/api/v1"]
         case .moonshot:
             [
-                AIAPIBaseURL("https://api.moonshot.cn/v1", title: "中国大陆"),
-                AIAPIBaseURL("https://api.moonshot.ai/v1", title: "国际线路")
+                "https://api.moonshot.cn/v1",
+                "https://api.moonshot.ai/v1"
             ]
         case .zhipu:
             [
-                AIAPIBaseURL("https://open.bigmodel.cn/api/paas/v4", title: "中国大陆"),
-                AIAPIBaseURL("https://api.z.ai/api/paas/v4", title: "国际线路")
+                "https://open.bigmodel.cn/api/paas/v4",
+                "https://api.z.ai/api/paas/v4"
             ]
         case .custom:
             []
@@ -77,7 +63,7 @@ enum AIAPIProvider: String, CaseIterable, Hashable, Identifiable, Sendable {
     }
 
     var defaultBaseURL: String {
-        baseURLs.first?.url ?? ""
+        baseURLs.first ?? ""
     }
 
     /// Provider-specific paths when a user enters only the API host.

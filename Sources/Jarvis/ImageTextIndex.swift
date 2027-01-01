@@ -13,6 +13,7 @@ final class ImageTextIndex {
         var fileURL: URL
         var hash: String?
         var callbacks: [HashCallback]
+        var discarded = false
     }
 
     private struct Loaded: Sendable {
@@ -65,7 +66,7 @@ final class ImageTextIndex {
             }
             return
         }
-        if var active, matches(active, hash: hash, fileURL: fileURL) {
+        if var active, !active.discarded, matches(active, hash: hash, fileURL: fileURL) {
             if let onHash {
                 active.callbacks.append(onHash)
             }
@@ -101,6 +102,13 @@ final class ImageTextIndex {
                 return !hashes.contains(hash)
             }
             return !filePaths.contains(job.fileURL.path)
+        }
+        // A screenshot without a stored hash stays referenced by path until finish binds it.
+        if let job = active, !filePaths.contains(job.fileURL.path),
+           job.hash.map({ !hashes.contains($0) }) ?? true
+        {
+            active?.discarded = true
+            active?.callbacks.removeAll()
         }
         let stale = texts.keys.filter { !hashes.contains($0) }
         guard !stale.isEmpty else { return }
@@ -147,6 +155,7 @@ final class ImageTextIndex {
     }
 
     private func continueJob(_ loaded: Loaded?) async {
+        guard active?.discarded == false else { return finish(stored: nil) }
         guard let loaded else {
             JarvisLog.notice(
                 category: .storage,
@@ -165,6 +174,7 @@ final class ImageTextIndex {
         }
 
         let text = await recognize(loaded.data)
+        guard active?.discarded == false else { return finish(stored: nil) }
         guard let text else {
             JarvisLog.notice(
                 category: .storage,
@@ -187,7 +197,7 @@ final class ImageTextIndex {
     }
 
     private func absorbPending(hash: String) {
-        guard var active else { return }
+        guard var active, active.hash != hash else { return }
         var callbacks = active.callbacks
         pending.removeAll { job in
             guard job.hash == hash else { return false }

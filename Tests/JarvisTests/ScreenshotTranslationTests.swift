@@ -174,7 +174,9 @@ final class ScreenshotTranslationTests: XCTestCase {
         let identifiers = Set(plan.groups.compactMap { $0.source?.languageCode?.identifier })
         XCTAssertEqual(identifiers, ["en", "ja"])
     }
+}
 
+extension ScreenshotTranslationTests {
     func testLanguagePackTargetsOrderMatchesSettingsList() {
         XCTAssertEqual(
             ScreenshotTranslationLanguage.packTargets.map(\.rawValue),

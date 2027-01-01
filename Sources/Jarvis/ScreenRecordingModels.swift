@@ -78,18 +78,6 @@ enum ScreenRecordingPhase: Equatable {
     var isActive: Bool {
         self != .idle
     }
-
-    var title: String {
-        switch self {
-        case .idle: "准备录制"
-        case let .countdown(seconds): "\(seconds) 秒后开始"
-        case .starting: "正在启动"
-        case .recording: "录制中"
-        case .paused: "已暂停"
-        case .changing: "正在切换"
-        case .saving: "正在保存"
-        }
-    }
 }
 
 struct ScreenRecordingRecord: Codable, Identifiable, Equatable, Sendable {

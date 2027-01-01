@@ -92,7 +92,6 @@ final class ScreenshotTextPlacementTests: XCTestCase {
         columns: (minX: CGFloat, maxX: CGFloat)? = nil
     ) throws -> CGRect {
         let view = ScreenshotCanvasView(
-            image: editor.originalImage,
             editor: editor,
             interactive: true,
             showsSelectionOverlay: false
@@ -145,7 +144,6 @@ final class ScreenshotTextPlacementTests: XCTestCase {
         editor.addText(alignedAtLeft: CGPoint(x: 60, y: 180), text: "另一段")
         let annotation = try XCTUnwrap(editor.annotations.first)
         let view = ScreenshotCanvasView(
-            image: editor.originalImage,
             editor: editor,
             interactive: true
         )
@@ -171,7 +169,6 @@ final class ScreenshotTextPlacementTests: XCTestCase {
         let annotation = try XCTUnwrap(editor.annotations.first)
         editor.addText(alignedAtLeft: CGPoint(x: 60, y: 180), text: "单行")
         let view = ScreenshotCanvasView(
-            image: editor.originalImage,
             editor: editor,
             interactive: true
         )

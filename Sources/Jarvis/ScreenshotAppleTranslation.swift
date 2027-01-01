@@ -3,8 +3,6 @@ import Translation
 
 struct ScreenshotAppleTranslationJob: Sendable {
     let generation: Int
-    let source: Locale.Language?
-    let target: ScreenshotTranslationLanguage
     let blocks: [ScreenshotOCRBlock]
 }
 

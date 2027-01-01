@@ -17,13 +17,43 @@ final class MenuBarConfigurationTests: XCTestCase {
         let menu = controller.configuredMenuForTesting()
         let actionableItems = menu.items.filter { !$0.isSeparatorItem }
 
-        XCTAssertEqual(actionableItems.count, 6)
+        XCTAssertEqual(actionableItems.count, 7)
         XCTAssertFalse(actionableItems.contains { $0.title.contains("\u{63a7}\u{5236}\u{6761}") })
         for item in actionableItems {
             XCTAssertNotNil(item.action, item.title)
             XCTAssertIdentical(item.target, controller, item.title)
             XCTAssertTrue(item.isEnabled, item.title)
         }
+    }
+
+    func testSpeedToggleIsOnByDefaultAndPersists() throws {
+        let suite = "menu-speed-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let controller = JarvisMenuBarController(defaults: defaults)
+        let menu = controller.configuredMenuForTesting()
+        let item = try XCTUnwrap(menu.item(withTitle: "在菜单栏显示网速"))
+        XCTAssertEqual(item.state, .on)
+        _ = try controller.perform(XCTUnwrap(item.action))
+        XCTAssertEqual(item.state, .off)
+        let restored = JarvisMenuBarController(defaults: defaults).configuredMenuForTesting()
+        XCTAssertEqual(restored.item(withTitle: item.title)?.state, .off)
+        _ = try controller.perform(XCTUnwrap(item.action))
+        XCTAssertEqual(item.state, .on)
+    }
+
+    func testNetworkSpeedUsesDecimalBitsAndStableTemplateWidth() {
+        let slow = MenuBarNetworkSpeed(NetworkRates(upload: 400_000, download: 14000))
+        let fast = MenuBarNetworkSpeed(NetworkRates(upload: 125_000_000, download: 0))
+        XCTAssertEqual(slow.upload, "3.2 Mbps")
+        XCTAssertEqual(slow.download, "112.0 Kbps")
+        XCTAssertEqual(fast.upload, "1.0 Gbps")
+        XCTAssertEqual(fast.download, "0.0 Kbps")
+        let image = JarvisMenuBarController.makeMenuBarIcon(speed: slow)
+        XCTAssertTrue(image.isTemplate)
+        XCTAssertEqual(image.size.height, JarvisMenuBarController.makeMenuBarIcon().size.height)
+        XCTAssertGreaterThan(image.size.width, JarvisMenuBarController.menuBarIconPointSize.width)
+        XCTAssertEqual(image.size, JarvisMenuBarController.makeMenuBarIcon(speed: fast).size)
     }
 
     func testWindowLayoutHasOneF5MenuItemInsteadOfIndividualBindings() throws {
@@ -71,6 +101,7 @@ final class MenuBarConfigurationTests: XCTestCase {
 
         XCTAssertTrue(image.isTemplate)
         XCTAssertEqual(image.size, JarvisMenuBarController.menuBarIconPointSize)
+        XCTAssertEqual(image.size.height, 22)
         XCTAssertEqual(
             JarvisMenuBarController.menuBarTitle,
             "JARVIS"

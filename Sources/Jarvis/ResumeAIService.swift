@@ -268,7 +268,9 @@ struct ResumeAIService: Sendable {
             }.joined(separator: "\n").ifEmpty("无")
         }
     }
+}
 
+extension ResumeAIService {
     private func decode(
         _ section: ResumeSection,
         from content: String,

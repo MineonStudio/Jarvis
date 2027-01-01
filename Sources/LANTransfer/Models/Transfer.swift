@@ -10,13 +10,11 @@ public struct LANConnectedDevice: Identifiable, Equatable, Sendable {
     public let id: String
     public let ipAddress: String
     public let connectedAt: Date
-    public let colorHue: Double
 
-    public init(id: String, ipAddress: String, connectedAt: Date, colorHue: Double) {
+    public init(id: String, ipAddress: String, connectedAt: Date) {
         self.id = id
         self.ipAddress = ipAddress
         self.connectedAt = connectedAt
-        self.colorHue = colorHue
     }
 }
 

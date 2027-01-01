@@ -3,11 +3,7 @@ import Foundation
 /// Validates model minutes against the transcript. Quotes must be exact substrings.
 /// Items without a usable quote are dropped. Nothing here is specific to one meeting.
 enum MeetingMinutesAlgorithm {
-    /// Bumped when the schema the model is asked for changes shape: the prompt now carries
-    /// short segment ids and asks for a keyword instead of a copied sentence.
-    static let promptVersion = "minutes-schema-2"
     static let uncertainSpeakerID = "uncertain"
-    static let uncertainSpeakerName = "说话人不确定"
     static let ownerMissingLabel = "未指定"
     static let dueMissingLabel = "未提及"
     static let summaryCharacterRange = 1 ... 400
@@ -67,13 +63,6 @@ enum MeetingMinutesAlgorithm {
         var title: String?
         var detail: String?
         var evidence: [DraftEvidence]?
-
-        init(id: String? = nil, title: String? = nil, detail: String? = nil, evidence: [DraftEvidence]? = nil) {
-            self.id = id
-            self.title = title
-            self.detail = detail
-            self.evidence = evidence
-        }
     }
 
     struct DraftTodo: Decodable, Sendable {
@@ -167,17 +156,17 @@ enum MeetingMinutesAlgorithm {
     struct ValidationResult: Sendable {
         var summary: MeetingSummary
         var log: ValidationLog
-        var summaryCharacterCount: Int
         /// True when the model returned points or todos and every one of them was dropped.
         var droppedAllCitedItems: Bool
-        var summaryOutsidePreferredRange: Bool
 
         /// Whether anything at all came back that can be shown without inventing text.
         var hasUsableMinutes: Bool {
             !summary.overview.isEmpty || !summary.points.isEmpty || !summary.actionItems.isEmpty
         }
     }
+}
 
+extension MeetingMinutesAlgorithm {
     static func summaryOutsidePreferredRange(_ overview: String) -> Bool {
         !summaryCharacterRange.contains(overview.count)
     }
@@ -190,7 +179,11 @@ enum MeetingMinutesAlgorithm {
         calendar: Calendar = .current
     ) -> ValidationResult {
         let index = TranscriptIndex(transcript: transcript)
-        let allowedOwnerText = ownerCorpus(transcript: transcript, speakers: speakers)
+        let actionContext = ActionContext(
+            index: index,
+            allowedOwnerText: ownerCorpus(transcript: transcript, speakers: speakers),
+            speakerNames: speakers.map(\.name)
+        )
         var droppedPoints: [String] = []
         var droppedTodos: [String] = []
         var points: [MeetingDiscussionPoint] = []
@@ -210,10 +203,7 @@ enum MeetingMinutesAlgorithm {
             let identifier = trimmed(draftTodo.id) ?? "T\(position + 1)"
             let item = makeActionItem(
                 draftTodo,
-                identifier: identifier,
-                index: index,
-                allowedOwnerText: allowedOwnerText,
-                speakerNames: speakers.map(\.name),
+                context: actionContext,
                 meetingDate: meetingDate,
                 calendar: calendar
             )
@@ -225,7 +215,6 @@ enum MeetingMinutesAlgorithm {
         }
 
         let overview = trimmed(draft.summary) ?? trimmed(draft.overview) ?? ""
-        let characterCount = overview.count
         let hadCitedDrafts = !draftPoints.isEmpty || !draftTodos.isEmpty
         let keptCitedItems = !points.isEmpty || !actionItems.isEmpty
         return ValidationResult(
@@ -235,9 +224,7 @@ enum MeetingMinutesAlgorithm {
                 points: points
             ),
             log: ValidationLog(droppedPointIDs: droppedPoints, droppedTodoIDs: droppedTodos),
-            summaryCharacterCount: characterCount,
-            droppedAllCitedItems: hadCitedDrafts && !keptCitedItems,
-            summaryOutsidePreferredRange: !summaryCharacterRange.contains(characterCount)
+            droppedAllCitedItems: hadCitedDrafts && !keptCitedItems
         )
     }
 
@@ -331,7 +318,9 @@ enum MeetingMinutesAlgorithm {
             points: points
         )
     }
+}
 
+extension MeetingMinutesAlgorithm {
     /// Best coverage below 0.5, a segment shorter than 0.8s, or a second speaker
     /// covering at least 0.3 becomes "说话人不确定". Coverage is the union of that
     /// speaker's turns, so several short turns add up and overlapping ones are not counted twice.
@@ -360,18 +349,16 @@ enum MeetingMinutesAlgorithm {
     /// Pause over 1.4s and length over 180 stay. A speaker change also starts a new utterance.
     static func shouldSplitUtterance(
         currentText: String,
-        currentStart: TimeInterval,
-        currentEnd: TimeInterval,
-        nextStart: TimeInterval,
-        nextEnd: TimeInterval,
+        current: (start: TimeInterval, end: TimeInterval),
+        next: (start: TimeInterval, end: TimeInterval),
         turns: [SpeakerTurn]
     ) -> Bool {
         guard !currentText.isEmpty else { return false }
-        if nextStart - currentEnd > 1.4 || currentText.count > 180 {
+        if next.start - current.end > 1.4 || currentText.count > 180 {
             return true
         }
-        let currentSpeaker = leadingSpeakerID(startTime: currentStart, endTime: currentEnd, turns: turns)
-        let nextSpeaker = leadingSpeakerID(startTime: nextStart, endTime: nextEnd, turns: turns)
+        let currentSpeaker = leadingSpeakerID(startTime: current.start, endTime: current.end, turns: turns)
+        let nextSpeaker = leadingSpeakerID(startTime: next.start, endTime: next.end, turns: turns)
         return currentSpeaker != nextSpeaker
     }
 
@@ -425,13 +412,9 @@ enum MeetingMinutesAlgorithm {
         total += activeEnd - activeStart
         return total
     }
+}
 
-    static func normalizedDueDate(_ value: String?) -> String {
-        let text = trimmed(value) ?? ""
-        guard !text.isEmpty, !isSpokenTimeFiller(text) else { return "" }
-        return text
-    }
-
+extension MeetingMinutesAlgorithm {
     private struct AcceptedField {
         var value: String
         var missing: String?
@@ -456,23 +439,26 @@ enum MeetingMinutesAlgorithm {
         )
     }
 
+    struct ActionContext {
+        let index: TranscriptIndex
+        let allowedOwnerText: String
+        let speakerNames: [String]
+    }
+
     static func makeActionItem(
         _ draft: DraftTodo,
-        identifier _: String,
-        index: TranscriptIndex,
-        allowedOwnerText: String,
-        speakerNames: [String],
+        context: ActionContext,
         meetingDate: Date,
         calendar: Calendar
     ) -> MeetingActionItem? {
         let task = trimmed(draft.task) ?? ""
-        let evidence = acceptedEvidence(draft.evidence ?? [], index: index)
+        let evidence = acceptedEvidence(draft.evidence ?? [], index: context.index)
         guard !task.isEmpty, !evidence.isEmpty else { return nil }
         let owner = acceptedOwner(
             draft.owner,
             evidence: evidence,
-            allowedText: allowedOwnerText,
-            speakerNames: speakerNames
+            allowedText: context.allowedOwnerText,
+            speakerNames: context.speakerNames
         )
         let due = acceptedDueDate(draft.due ?? draft.dueDate, meetingDate: meetingDate, calendar: calendar)
         return MeetingActionItem(

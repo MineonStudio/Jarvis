@@ -4,9 +4,19 @@ import AppKit
 final class JarvisMenuBarController: NSObject, NSMenuDelegate {
     static let shared = JarvisMenuBarController()
     static let menuBarTitle = "JARVIS"
-    static let menuBarIconPointSize = NSSize(width: 18, height: 18)
+    static let menuBarIconPointSize = NSSize(width: 22, height: 22)
     static let menuBarAutosaveName = NSStatusItem.AutosaveName(
         "\(JarvisAppIdentity.bundleIdentifier).primary-status-item"
+    )
+
+    private static let speedKey = "menuBar.showNetworkSpeed"
+    private let defaults: UserDefaults
+    private var speedTask: Task<Void, Never>?
+    private var speed: MenuBarNetworkSpeed?
+    private let speedMenuItem = NSMenuItem(
+        title: "在菜单栏显示网速",
+        action: #selector(toggleNetworkSpeed),
+        keyEquivalent: ""
     )
 
     private var app: AppModel?
@@ -51,6 +61,12 @@ final class JarvisMenuBarController: NSObject, NSMenuDelegate {
     )
     private let screenRecordingMenuItem = NSMenuItem(title: "屏幕录制…", action: #selector(toggleScreenRecording), keyEquivalent: "")
 
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        super.init()
+        speedMenuItem.state = (defaults.object(forKey: Self.speedKey) as? Bool ?? true) ? .on : .off
+    }
+
     func updateScreenRecordingState(active: Bool, paused: Bool, elapsed: TimeInterval) {
         isScreenRecording = active
         screenRecordingPaused = paused
@@ -60,6 +76,7 @@ final class JarvisMenuBarController: NSObject, NSMenuDelegate {
     }
 
     deinit {
+        speedTask?.cancel()
         appearanceObservation?.invalidate()
     }
 
@@ -165,6 +182,9 @@ final class JarvisMenuBarController: NSObject, NSMenuDelegate {
         addMenuItem(windowLayoutMenuItem)
 
         menu.addItem(.separator())
+        addMenuItem(speedMenuItem)
+
+        menu.addItem(.separator())
         addMenuItem(
             title: "退出Jarvis",
             action: #selector(terminate),
@@ -204,14 +224,13 @@ final class JarvisMenuBarController: NSObject, NSMenuDelegate {
         button.layer?.cornerRadius = 0
         button.layer?.masksToBounds = false
 
-        button.image = Self.makeMenuBarIcon()
         button.imagePosition = .imageOnly
         button.imageScaling = .scaleProportionallyDown
         button.title = ""
         button.attributedTitle = NSAttributedString(string: "")
         (button.cell as? NSButtonCell)?.attributedTitle = button.attributedTitle
 
-        button.setAccessibilityLabel(Self.menuBarTitle)
+        renderIcon(on: button)
     }
 
     /// Restyles only when the menu bar appearance really changed. The
@@ -227,6 +246,7 @@ final class JarvisMenuBarController: NSObject, NSMenuDelegate {
 
     private func refreshStatusItemPresentation(_ button: NSStatusBarButton? = nil) {
         guard let button = button ?? statusItem?.button else { return }
+        updateSpeedMonitoring()
         if isMeetingRecording || isScreenRecording {
             let duration = isScreenRecording ? screenRecordingElapsed : meetingElapsed
             button.image = MeetingRecordingStyle.makeStatusBarImage(for: duration)
@@ -268,11 +288,6 @@ final class JarvisMenuBarController: NSObject, NSMenuDelegate {
             app?.selectedSection = .home
         }
         showMainWindow(requiresMainScene: preservingSelection)
-    }
-
-    @objc private func openMainWindow() {
-        app?.selectedSection = .home
-        showMainWindow()
     }
 
     private func showMainWindow(requiresMainScene: Bool = false) {
@@ -337,18 +352,66 @@ final class JarvisMenuBarController: NSObject, NSMenuDelegate {
 }
 
 extension JarvisMenuBarController {
-    static func makeMenuBarIcon() -> NSImage {
+    static func makeMenuBarIcon(speed: MenuBarNetworkSpeed? = nil) -> NSImage {
         // Draw the vector at the status item's backing scale, without a large
         // intermediate bitmap or a second pass over its alpha channel.
-        let image = NSImage(size: menuBarIconPointSize, flipped: true) { bounds in
+        let iconSize = menuBarIconPointSize
+        let size = NSSize(width: iconSize.width + (speed == nil ? 0 : MenuBarNetworkSpeed.width), height: iconSize.height)
+        let image = NSImage(size: size, flipped: true) { frame in
+            let bounds = NSRect(origin: .zero, size: iconSize)
             NSColor.black.setFill()
             let body = NSBezierPath(cgPath: JarvisMascotVector.fittedPath(JarvisMascotVector.bodyPath, in: bounds).cgPath)
             body.windingRule = .evenOdd
             body.fill()
             NSBezierPath(cgPath: JarvisMascotVector.fittedPath(JarvisMascotVector.eyesPath, in: bounds).cgPath).fill()
+            speed?.draw(in: frame)
             return true
         }
         image.isTemplate = true
         return image
+    }
+}
+
+private extension JarvisMenuBarController {
+    @objc func toggleNetworkSpeed() {
+        let enabled = speedMenuItem.state != .on
+        defaults.set(enabled, forKey: Self.speedKey)
+        speedMenuItem.state = enabled ? .on : .off
+        refreshStatusItemPresentation()
+    }
+
+    func updateSpeedMonitoring() {
+        guard speedMenuItem.state == .on, !isMeetingRecording, !isScreenRecording else {
+            speedTask?.cancel()
+            speedTask = nil
+            speed = nil
+            return
+        }
+        guard speedTask == nil else { return }
+        speed = MenuBarNetworkSpeed(NetworkRates())
+        speedTask = Task.detached(priority: .utility) { [weak self] in
+            var sampler = NetworkRateSampler()
+            _ = sampler.sample()
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(1), tolerance: .milliseconds(80)) } catch { return }
+                let reading = MenuBarNetworkSpeed(sampler.sample() ?? NetworkRates())
+                await self?.displaySpeed(reading)
+            }
+        }
+    }
+
+    func renderIcon(on button: NSStatusBarButton) {
+        button.image = Self.makeMenuBarIcon(speed: speed)
+        if let speed {
+            button.setAccessibilityLabel("\(Self.menuBarTitle)，上传 \(speed.upload)，下载 \(speed.download)")
+        } else {
+            button.setAccessibilityLabel(Self.menuBarTitle)
+        }
+    }
+
+    func displaySpeed(_ reading: MenuBarNetworkSpeed) {
+        guard !Task.isCancelled, reading != speed, let button = statusItem?.button else { return }
+        speed = reading
+        renderIcon(on: button)
     }
 }

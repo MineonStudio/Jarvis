@@ -83,8 +83,7 @@ jobs:
           swiftformat --lint --config .swiftformat Sources Tests
 
       - name: SwiftLint check
-        # Preserve existing debt while rejecting every new warning or error.
-        run: swiftlint lint --config .swiftlint.yml --baseline .swiftlint-baseline.json --strict
+        run: swiftlint lint --config .swiftlint.yml --strict
 
       # Hosted macOS jobs run in fresh VMs. The test-only signing keychain and
       # trust entry live for this job and are destroyed with its runner. Explicit

@@ -1,6 +1,20 @@
 import AppKit
 import SwiftUI
 
+extension SelectionOverlayWindow {
+    convenience init(covering screenFrame: CGRect) {
+        // NSScreen.frame is already global. Passing a screen as well makes
+        // AppKit add that display's origin again on secondary monitors.
+        self.init(
+            contentRect: screenFrame,
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        setFrame(screenFrame, display: false)
+    }
+}
+
 extension ScreenshotCaptureController {
     // MARK: - Capture and selection lifecycle
 
@@ -94,7 +108,7 @@ extension ScreenshotCaptureController {
         }
     }
 
-    private func presentSelection(
+    func presentSelection(
         frozenScreens: [ScreenshotCapture],
         sessionID: UUID,
         completion: @escaping (Result<ScreenshotEditingSession, Error>) -> Void
@@ -138,12 +152,12 @@ extension ScreenshotCaptureController {
             selectionWindows.append(window)
         }
 
-        guard !selectionWindows.isEmpty else {
-            selectionCompletionDelivered = true
-            dismissSelectionWindows()
-            activeSessionID = nil
-            sessionPhase = .idle
-            completion(.failure(ScreenshotError.captureFailed("无法创建截图选区窗口")))
+        guard !selectionWindows.isEmpty, selectionWindows.count == frozenScreens.count else {
+            cancelSelection(
+                sessionID: sessionID,
+                completion: completion,
+                error: ScreenshotError.captureFailed("无法定位截图选区，请重试")
+            )
             return
         }
 
@@ -166,13 +180,7 @@ extension ScreenshotCaptureController {
     ) -> SelectionOverlayWindow? {
         guard frozenScreen.hasImage else { return nil }
 
-        let window = SelectionOverlayWindow(
-            contentRect: screen.frame,
-            styleMask: [.borderless, .nonactivatingPanel],
-            backing: .buffered,
-            defer: false,
-            screen: screen
-        )
+        let window = SelectionOverlayWindow(covering: frozenScreen.screenFrame)
         window.level = .screenSaver
         window.backgroundColor = .black
         window.isOpaque = true
@@ -222,6 +230,11 @@ extension ScreenshotCaptureController {
         window.orderFrontRegardless()
         window.makeKey()
         window.makeFirstResponder(selectionView)
+        guard window.frame == frozenScreen.screenFrame else {
+            window.orderOut(nil)
+            window.close()
+            return nil
+        }
         return window
     }
 
@@ -249,11 +262,9 @@ extension ScreenshotCaptureController {
         )
         activeEditor = editor
         activeSessionAction = onAction
-        activeCaptureScreenFrame = capture.screenFrame
         let presentation = ScreenshotPresentation(
             session: session,
             capture: capture,
-            image: image,
             editor: editor,
             onAction: onAction,
             allowsSelectionTransform: allowsSelectionTransform,
@@ -329,15 +340,12 @@ extension ScreenshotCaptureController {
         }
 
         let imagePanel: NSPanel
-        if let selectionWindow = selectionWindows.first(where: { $0.frame == presentation.capture.screenFrame }) {
-            selectionWindows
-                .filter { $0 !== selectionWindow }
-                .forEach { window in
-                    window.orderOut(nil)
-                    window.close()
-                }
-            selectionWindows.removeAll()
-            popCrosshairCursorIfNeeded()
+        // Only the matching panel becomes the editor. Close all others even
+        // if a display moved and no panel can be reused.
+        let index = selectionWindows.firstIndex { $0.frame == presentation.capture.screenFrame }
+        let reusable = index.map { selectionWindows.remove(at: $0) }
+        dismissSelectionWindows()
+        if let selectionWindow = reusable {
             imagePanel = selectionWindow
             selectionWindow.onDoubleClick = quickCopyAndClose
             selectionWindow.onMiddleClick = pasteToScreen
@@ -369,16 +377,13 @@ extension ScreenshotCaptureController {
         configureImagePanel(imagePanel)
         let canvasHostingView = ScreenshotCanvasHostingView(
             rootView: ScreenshotCanvasView(
-                image: presentation.image,
                 editor: presentation.editor,
                 interactive: true
             ),
             editor: presentation.editor,
             allowsSelectionTransform: presentation.allowsSelectionTransform,
             allowsWindowDrag: presentation.allowsWindowDrag,
-            onDoubleClick: quickCopyAndClose,
             onMiddleClick: pasteToScreen,
-            onEscape: cancelEditing,
             onAction: { [weak self] action in
                 guard let self else { return }
                 handleToolbarAction(
@@ -459,17 +464,8 @@ extension ScreenshotCaptureController {
         case let .tool(tool):
             resizeToolbar(for: editor, on: screenFrame)
             onAction(.tool(tool))
-        case .translation:
-            editor.startTranslation()
-            resizeToolbar(for: editor, on: screenFrame)
-        case .startTranslation:
-            editor.startTranslation()
-            resizeToolbar(for: editor, on: screenFrame)
-        case .cancelTranslation:
-            editor.cancelTranslation()
-            resizeToolbar(for: editor, on: screenFrame)
-        case .toggleTranslationVisibility:
-            editor.translationVisible.toggle()
+        case .translation, .startTranslation, .cancelTranslation, .toggleTranslationVisibility:
+            handleTranslationAction(action, editor: editor)
             resizeToolbar(for: editor, on: screenFrame)
         case .pin:
             // 不应到达（#4）：工具栏的 pin 走 finishToolbarAction 带 Data 经
@@ -478,6 +474,15 @@ extension ScreenshotCaptureController {
             JarvisLog.error(category: .window, event: "screenshot.toolbar.unexpectedPin")
         default:
             handleToolbarEditorAction(action, editor: editor, onAction: onAction)
+        }
+    }
+
+    private func handleTranslationAction(_ action: ScreenshotAction, editor: ScreenshotEditorModel) {
+        switch action {
+        case .translation, .startTranslation: editor.startTranslation()
+        case .cancelTranslation: editor.cancelTranslation()
+        case .toggleTranslationVisibility: editor.translationVisible.toggle()
+        default: break
         }
     }
 
@@ -568,7 +573,6 @@ extension ScreenshotCaptureController {
         resultWindow?.close()
         resultWindow = nil
         activeEditor = nil
-        activeCaptureScreenFrame = nil
         toolbarLayout = nil
         editorObservation?.cancel()
         editorObservation = nil

@@ -289,7 +289,9 @@ struct AIAPISettingsCard: View {
             .padding(.horizontal, JarvisSpacing.rowInset)
             .modifier(SettingsCapsuleFieldModifier())
     }
+}
 
+extension AIAPISettingsCard {
     private func loadDraft() {
         let previousProvider = provider
         let previousEndpoint = effectiveBaseURL

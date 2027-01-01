@@ -25,13 +25,14 @@ final class ScreenshotHistoryPreviewController {
             ),
             onDismiss: { [weak self] in
                 self?.dismiss()
+            },
+            content: {
+                Image(nsImage: image)
+                    .interpolation(.high)
+                    .resizable()
+                    .scaledToFit()
             }
-        ) {
-            Image(nsImage: image)
-                .interpolation(.high)
-                .resizable()
-                .scaledToFit()
-        }
+        )
         return true
     }
 

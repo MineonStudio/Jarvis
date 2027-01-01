@@ -9,6 +9,7 @@ enum SettingsSection: String, CaseIterable, Hashable, Identifiable {
     case general
     case appearance
     case wallpaperSources
+    case desktopLabels
     case shortcuts
     case model
     case permissions
@@ -27,6 +28,7 @@ enum SettingsSection: String, CaseIterable, Hashable, Identifiable {
         case .privacyCache: "隐私与缓存"
         case .appearance: "外观"
         case .wallpaperSources: "壁纸源"
+        case .desktopLabels: "调度中心标签"
         case .shortcuts: "快捷键"
         case .model: "模型"
         case .diagnostics: "诊断"
@@ -41,6 +43,7 @@ enum SettingsSection: String, CaseIterable, Hashable, Identifiable {
         case .privacyCache: "lock.shield"
         case .appearance: "paintbrush"
         case .wallpaperSources: "photo.stack"
+        case .desktopLabels: "rectangle.3.group"
         case .shortcuts: "keyboard"
         case .model: "cube"
         case .diagnostics: "waveform.path.ecg"
@@ -164,6 +167,8 @@ struct SettingsView: View {
             accentColorSettingsCard
         case .wallpaperSources:
             WallpaperSourcesSettingsCard()
+        case .desktopLabels:
+            DesktopLabelSettings()
         case .shortcuts:
             ShortcutSettingsCard()
         case .model:
@@ -360,7 +365,7 @@ struct SettingsView: View {
                 clearPermissionsButton
             }
             SettingsContentPanel {
-                JarvisPermissionList(cornerRadius: 12, mode: .settings)
+                JarvisPermissionList()
             }
         }
     }

@@ -37,10 +37,6 @@ final class MeetingCaptureSession: NSObject, SCStreamOutput, SCStreamDelegate, @
         lock.withLock { failure }
     }
 
-    var duration: Double {
-        queue.sync { Double(writers.values.map(\.frames).max() ?? 0) / 16000 }
-    }
-
     func start(directory: URL, mode: MeetingCaptureMode) async throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         if mode.recordsMicrophone {
@@ -137,7 +133,7 @@ final class MeetingCaptureSession: NSObject, SCStreamOutput, SCStreamDelegate, @
         do {
             if let timestamp, let origin {
                 let expected = max(0, (timestamp - origin).seconds - skipped) * 16000
-                if expected.isFinite, expected > Double(writer.frames) + 1600 {
+                if expected.isFinite, expected < Double(UInt64.max), expected > Double(writer.frames) + 1600 {
                     try writer.silence(frames: UInt64(expected) - writer.frames)
                 }
             }

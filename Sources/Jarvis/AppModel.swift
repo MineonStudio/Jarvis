@@ -21,16 +21,6 @@ enum AppSection: Hashable, Identifiable {
         }
     }
 
-    var title: String {
-        switch self {
-        case .home: "首页"
-        case .aiConversation: "AI聚合"
-        case .entertainment: "娱乐广场"
-        case .settings: "设置"
-        case let .skill(skill): skill.title
-        }
-    }
-
     var navigationTitle: String {
         switch self {
         case .home: "首页"
@@ -71,6 +61,7 @@ enum AppSection: Hashable, Identifiable {
 final class AppModel {
     var selectedSection: AppSection = .home
     let toolUsage = HomeToolUsageStore()
+    let desktopLabels = DesktopSpaceLabels()
     var screenRecording = ScreenRecordingCoordinator()
     var clipboardItems: [ClipboardItem] = []
     var screenshotHistory: [ScreenshotHistoryItem] = []
@@ -92,10 +83,6 @@ final class AppModel {
     var themePreference: JarvisTheme = .system
     var accentColorPreference: JarvisAccentColor = .system
     var systemColorScheme: ColorScheme = .light
-    var activeColorScheme: ColorScheme {
-        themePreference.resolvedColorScheme(system: systemColorScheme)
-    }
-
     var updateState: JarvisUpdateState = .idle
     var automaticUpdatesEnabled = JarvisAutomaticUpdatePreference.defaultValue
     var selectedAIProvider: AIConversationProvider = .deepSeek
@@ -117,7 +104,6 @@ final class AppModel {
     /// Minutes still arriving from the model, keyed by meeting. Kept out of the records so
     /// a preview is never stored, exported or searched before the finished answer lands.
     var meetingLiveSummaries: [UUID: MeetingSummary] = [:]
-    var meetingImportInProgress = false
     var meetingFinalizingIDs: Set<UUID> = []
     @ObservationIgnored var meetingLiveGeneration: UUID?
     var meetingLiveLines: [MeetingLiveLine] = []
@@ -129,23 +115,16 @@ final class AppModel {
     var meetingElapsedAccumulated: TimeInterval = 0
     var meetingTranscriptConsentRecordID: UUID?
     var meetingRecoverySnapshotBucket = -1
-    var meetingSystemSilentSince: Date?
-    var meetingDidWarnAboutSystemSilence = false
     var meetingRecordingPaused = false
-    var meetingSystemPower: Float?
     /// Recent input levels, newest last, for the live meter. Sampled far faster than the
     /// once-a-second bookkeeping because the drawing has to move.
     var meetingLevelHistory: [Double] = []
     /// Bumped whenever a meeting's mixed recording is written again over the old one. The
     /// path does not change, so this is how a player already open learns to reload.
     var meetingAudioRevisions: [UUID: Int] = [:]
-    var meetingBytesWritten: Int64 = 0
     var meetingModelDownloadCompletedBytes: Int64 = 0
     var meetingModelDownloadTotalBytes: Int64 = 0
     var meetingModelState: MeetingModelPreparationState = .checking
-    var meetingModelAvailability = MeetingModelAvailability(
-        paraformerReady: false
-    )
     var meetingStorageError: String?
     var screenCapturePermissionGranted = false
     var accessibilityPermissionGranted = false
@@ -292,9 +271,6 @@ final class AppModel {
         }
         meetingRecords = loadedMeetingRecords
         meetingRecorder = MeetingRecorder()
-        meetingRecorder.onAudioEvent = { [weak self] event in
-            self?.appendMeetingAudioEvent(event)
-        }
         Task { @MainActor [weak self] in
             await self?.recoverInterruptedMeetingAudio()
         }
@@ -316,6 +292,25 @@ final class AppModel {
             }
         }
 
+        configureShortcutManagers()
+        loadSelectedAIProvider()
+        loadSelectedEntertainmentPlatform()
+        refreshPermissionStatus()
+        synchronizeLaunchAtLogin()
+        refreshMeetingModelState()
+        screenRecording.bind(app: self)
+        startDeferredStartup()
+        JarvisLog.info(
+            category: .lifecycle,
+            event: "appModel.initialized",
+            fields: [
+                "clipboardCacheDirectory": JarvisLogRedactor.path(clipboardCacheDirectoryURL.path),
+                "clipboardCacheCapacityBytes": String(clipboardCacheMaximumBytes)
+            ]
+        )
+    }
+
+    private func configureShortcutManagers() {
         screenshotShortcutManager = ScreenshotShortcutManager(binding: screenshotShortcut) { [weak self] in
             Task { @MainActor [weak self] in
                 self?.captureScreenshot()
@@ -352,21 +347,6 @@ final class AppModel {
         windowLayoutShortcutManager = ScreenshotShortcutManager(binding: windowLayoutShortcut, hotKeyID: 3) { [weak self] in
             self?.showWindowLayoutPicker()
         }
-        loadSelectedAIProvider()
-        loadSelectedEntertainmentPlatform()
-        refreshPermissionStatus()
-        synchronizeLaunchAtLogin()
-        refreshMeetingModelState()
-        screenRecording.bind(app: self)
-        startDeferredStartup()
-        JarvisLog.info(
-            category: .lifecycle,
-            event: "appModel.initialized",
-            fields: [
-                "clipboardCacheDirectory": JarvisLogRedactor.path(clipboardCacheDirectoryURL.path),
-                "clipboardCacheCapacityBytes": String(clipboardCacheMaximumBytes)
-            ]
-        )
     }
 
     let notifications = JarvisNotifier()

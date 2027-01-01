@@ -23,12 +23,6 @@ final class JarvisMainWindowController: NSObject, ObservableObject {
         )
     }
 
-    /// Initial content size for the SwiftUI scene. The saved origin is applied
-    /// later, on the AppKit window, without animating from this size.
-    static var launchWindowSize: CGSize {
-        launchWindowSize(savedFrame: JarvisWindowFrameStore().load())
-    }
-
     static func launchWindowSize(savedFrame: NSRect?) -> CGSize {
         resolvedLaunchFrame(
             savedFrame: savedFrame,

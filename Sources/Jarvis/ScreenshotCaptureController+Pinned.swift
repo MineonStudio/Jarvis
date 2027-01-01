@@ -65,7 +65,6 @@ extension ScreenshotCaptureController {
 
         let hostingView = ScreenshotCanvasHostingView(
             rootView: ScreenshotCanvasView(
-                image: image,
                 editor: item.editor,
                 interactive: true,
                 showsSelectionOverlay: false
@@ -75,10 +74,6 @@ extension ScreenshotCaptureController {
             onActivate: { [weak self, weak item] in
                 guard let self, let item else { return }
                 selectPinnedScreenshot(item)
-            },
-            onEscape: { [weak self, weak item] in
-                guard let self, let item else { return }
-                destroyPinnedScreenshot(item)
             },
             // 贴图上的键盘动作（⌫/⌘D/⌘Z）：先作用在它自己的编辑器上，再转给上层
             // 更新状态栏——两条路走同一条通道，提示和实际动作才不会脱节。

@@ -16,12 +16,12 @@ final class HomeToolUsageTests: XCTestCase {
         XCTAssertEqual(store.count(for: .screenRecording), 0)
     }
 
-    func testRanksEightToolsByActualOpensAndPersistsAcrossLaunches() throws {
+    func testRanksAllToolsByActualOpensAndPersistsAcrossLaunches() throws {
         let name = "HomeToolUsageTests.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
         defer { defaults.removePersistentDomain(forName: name) }
         let store = HomeToolUsageStore(defaults: defaults)
-        XCTAssertEqual(store.rankedTools.count, 8)
+        XCTAssertEqual(store.rankedTools.count, SkillID.allCases.count)
         XCTAssertEqual(Set(store.rankedTools), Set(SkillID.allCases))
         XCTAssertTrue(store.recentTools.isEmpty)
         XCTAssertTrue(store.rankedTools.allSatisfy { store.count(for: $0) == 0 })

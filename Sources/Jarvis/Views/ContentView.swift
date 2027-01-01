@@ -1,5 +1,4 @@
 import AppKit
-import LANTransfer
 import SwiftUI
 
 struct ContentView: View {

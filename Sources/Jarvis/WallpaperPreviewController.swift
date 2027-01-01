@@ -59,12 +59,13 @@ final class WallpaperPreviewController: ObservableObject {
             ),
             onDismiss: { [weak self] in
                 self?.dismiss()
+            },
+            content: {
+                Image(nsImage: image)
+                    .interpolation(.high)
+                    .resizable()
+                    .scaledToFit()
             }
-        ) {
-            Image(nsImage: image)
-                .interpolation(.high)
-                .resizable()
-                .scaledToFit()
-        }
+        )
     }
 }

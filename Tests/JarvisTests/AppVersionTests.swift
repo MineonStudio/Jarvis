@@ -32,7 +32,6 @@ final class AppVersionTests: XCTestCase {
         let release = try JarvisReleaseInfo(
             version: "1.4.5",
             build: "344",
-            releaseURL: XCTUnwrap(URL(string: "https://github.com/MineonStudio/Jarvis/releases/tag/v1.4.5")),
             downloadURL: XCTUnwrap(URL(string: "https://github.com/MineonStudio/Jarvis/releases/download/v1.4.5/Jarvis-update.zip")),
             manifestURL: XCTUnwrap(URL(string: "https://github.com/MineonStudio/Jarvis/releases/download/v1.4.5/Jarvis-update-manifest.json")),
             signatureURL: XCTUnwrap(URL(string: "https://github.com/MineonStudio/Jarvis/releases/download/v1.4.5/Jarvis-update-manifest.sig")),

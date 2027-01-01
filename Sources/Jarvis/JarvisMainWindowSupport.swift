@@ -16,13 +16,6 @@ enum JarvisWindowAppearance {
         window.collectionBehavior.subtract([.fullScreenNone, .fullScreenAuxiliary, .fullScreenDisallowsTiling])
         window.collectionBehavior.formUnion([.fullScreenPrimary, .fullScreenAllowsTiling])
     }
-
-    static func configureTransparentTitlebar(for window: NSWindow) {
-        configure(for: window)
-        window.titleVisibility = .hidden
-        window.titlebarAppearsTransparent = true
-        window.styleMask.insert(.fullSizeContentView)
-    }
 }
 
 enum JarvisWindowLayoutMetrics {

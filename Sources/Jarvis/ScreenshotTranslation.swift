@@ -576,13 +576,6 @@ struct ScreenshotTranslationService: Sendable {
 }
 
 extension ScreenshotTranslationService {
-    func classify(
-        _ blocks: [ScreenshotOCRBlock],
-        targetLanguage: ScreenshotTranslationLanguage
-    ) -> ScreenshotTranslationPlan {
-        Self.classify(blocks, targetLanguage: targetLanguage)
-    }
-
     static func classifyAsync(
         _ blocks: [ScreenshotOCRBlock],
         targetLanguage: ScreenshotTranslationLanguage
